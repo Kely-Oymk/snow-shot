@@ -529,136 +529,281 @@ export const OcrResult: React.FC<{
 				(block) => !Number.isNaN(block.text_score) && block.text_score >= 0.3,
 			);
 
-			await Promise.all(
-				validBlocks.map(async (block) => {
-					const rectLeftTopX = block.box_points[0].x * transformScale;
-					const rectLeftTopY = block.box_points[0].y * transformScale;
-					const rectRightTopX = block.box_points[1].x * transformScale;
-					const rectRightTopY = block.box_points[1].y * transformScale;
-					const rectRightBottomX = block.box_points[2].x * transformScale;
-					const rectRightBottomY = block.box_points[2].y * transformScale;
-					const rectLeftBottomX = block.box_points[3].x * transformScale;
-					const rectLeftBottomY = block.box_points[3].y * transformScale;
+			if (isTranslated && !ignoreScale) {
+				// --- 翻譯模式：全區域背景覆蓋 + 逐行 Flow 排列 ---
+				const containerWidth =
+					(selectRect.max_x - selectRect.min_x) * transformScale;
+				const containerHeight =
+					(selectRect.max_y - selectRect.min_y) * transformScale;
 
-					const centerX =
-						(rectLeftTopX +
-							rectRightTopX +
-							rectRightBottomX +
-							rectLeftBottomX) /
-						4;
-					const centerY =
-						(rectLeftTopY +
-							rectRightTopY +
-							rectRightBottomY +
-							rectLeftBottomY) /
-						4;
+				// 按 Y 座標排序再按 X 排序，模擬閱讀順序
+				const sorted = [...validBlocks].sort((a, b) => {
+					const aY = Math.min(a.box_points[0].y, a.box_points[1].y);
+					const bY = Math.min(b.box_points[0].y, b.box_points[1].y);
+					if (
+						Math.abs(aY - bY) <
+						Math.min(
+							Math.abs(a.box_points[3].y - a.box_points[0].y),
+							Math.abs(b.box_points[3].y - b.box_points[0].y),
+						) *
+							0.5
+					) {
+						return (
+							Math.min(a.box_points[0].x, a.box_points[3].x) -
+							Math.min(b.box_points[0].x, b.box_points[3].x)
+						);
+					}
+					return aY - bY;
+				});
 
-					const rotationRad = Math.atan2(
-						rectRightTopY - rectLeftTopY,
-						rectRightTopX - rectLeftTopX,
+				// 按行分組
+				type LineGroup = typeof sorted;
+				const lines: LineGroup[] = [];
+				for (const block of sorted) {
+					const blockTopY = Math.min(
+						block.box_points[0].y,
+						block.box_points[1].y,
 					);
-					let rotationDeg = rotationRad * (180 / Math.PI);
-
-					if (Math.abs(rotationDeg) < ROTATION_THRESHOLD) {
-						rotationDeg = 0;
-					}
-
-					const width = Math.sqrt(
-						(rectRightTopX - rectLeftTopX) ** 2 +
-							(rectRightTopY - rectLeftTopY) ** 2,
+					const blockBottomY = Math.max(
+						block.box_points[2].y,
+						block.box_points[3].y,
 					);
-					const height = Math.sqrt(
-						(rectLeftBottomX - rectLeftTopX) ** 2 +
-							(rectLeftBottomY - rectLeftTopY) ** 2,
+					const blockMidY = (blockTopY + blockBottomY) / 2;
+					let placed = false;
+					for (const line of lines) {
+						const lineTop = Math.min(
+							...line.map((b) =>
+								Math.min(b.box_points[0].y, b.box_points[1].y),
+							),
+						);
+						const lineBottom = Math.max(
+							...line.map((b) =>
+								Math.max(b.box_points[2].y, b.box_points[3].y),
+							),
+						);
+						if (blockMidY >= lineTop && blockMidY <= lineBottom) {
+							line.push(block);
+							placed = true;
+							break;
+						}
+					}
+					if (!placed) {
+						lines.push([block]);
+					}
+				}
+
+				const lineTexts = lines.map((line) => {
+					line.sort(
+						(a, b) =>
+							Math.min(a.box_points[0].x, a.box_points[3].x) -
+							Math.min(b.box_points[0].x, b.box_points[3].x),
 					);
+					return line.map((b) => b.text).join("");
+				});
 
-					const textElement = document.createElement("div");
-					textElement.innerText = block.text;
-					textElement.style.display = "inline-block";
-					textElement.className = "ocr-result-text-element";
+				// 取整體背景色
+				const wholeBlock = {
+					box_points: [
+						{ x: 0, y: 0 },
+						{ x: selectRect.max_x - selectRect.min_x, y: 0 },
+						{
+							x: selectRect.max_x - selectRect.min_x,
+							y: selectRect.max_y - selectRect.min_y,
+						},
+						{ x: 0, y: selectRect.max_y - selectRect.min_y },
+					],
+					text: "",
+					text_score: 1,
+				};
+				const { bg, fg } = sampleCanvasBackgroundColor(
+					wholeBlock as OcrDetectResult["text_blocks"][0],
+				);
 
-					const textWrapElement = document.createElement("div");
-					const textBackgroundElement = document.createElement("div");
-					textBackgroundElement.className =
-						"ocr-result-text-background-element";
-					textBackgroundElement.style.position =
-						textWrapElement.style.position = "absolute";
-					textBackgroundElement.style.width =
-						textWrapElement.style.width = `${width}px`;
-					textBackgroundElement.style.height =
-						textWrapElement.style.height = `${height}px`;
-					textBackgroundElement.style.transformOrigin =
-						textWrapElement.style.transformOrigin = "center";
+				// 計算統一字號
+				const lineCount = lineTexts.length;
+				const lineHeightRatio = 1.2;
+				const paddingV = 0;
+				const availableHeight = containerHeight;
+				const maxFontByHeight =
+					lineCount > 0
+						? Math.floor(availableHeight / (lineCount * lineHeightRatio))
+						: 16;
+				const fontSize = Math.max(12, Math.min(maxFontByHeight, 28));
 
-					textWrapElement.style.display = "flex";
-					textWrapElement.style.alignItems = "center";
-					textWrapElement.style.justifyContent = "center";
-					textWrapElement.style.backgroundColor = "transparent";
-					textWrapElement.style.zIndex = "1";
+				// 背景遮罩
+				const bgElement = document.createElement("div");
+				bgElement.className = "ocr-result-text-background-element";
+				bgElement.style.position = "absolute";
+				bgElement.style.left = "0";
+				bgElement.style.top = "0";
+				bgElement.style.width = `${containerWidth}px`;
+				bgElement.style.height = `${containerHeight}px`;
+				bgElement.style.backgroundColor = bg;
 
-					if (isTranslated) {
-						const { bg, fg } = sampleCanvasBackgroundColor(block);
-						textBackgroundElement.style.backgroundColor = bg;
-						textElement.style.color = fg;
-					} else {
-						textBackgroundElement.style.backgroundColor = Color(
-							token.colorBgContainer,
-						)
-							.alpha(0.42)
-							.toString();
-						textElement.style.color = token.colorText;
-					}
+				// 文字容器
+				const textWrapElement = document.createElement("div");
+				textWrapElement.style.position = "absolute";
+				textWrapElement.style.left = "0";
+				textWrapElement.style.top = "0";
+				textWrapElement.style.width = `${containerWidth}px`;
+				textWrapElement.style.height = `${containerHeight}px`;
+				textWrapElement.style.display = "flex";
+				textWrapElement.style.flexDirection = "column";
+				textWrapElement.style.justifyContent = "center";
+				textWrapElement.style.boxSizing = "border-box";
+				textWrapElement.style.overflow = "hidden";
+				textWrapElement.style.zIndex = "1";
 
-					const isVertical = !ignoreScale && height > width * 1.5;
-					if (isVertical) {
-						textWrapElement.style.writingMode = "vertical-rl";
-					}
+				for (const lineText of lineTexts) {
+					const lineElement = document.createElement("div");
+					lineElement.innerText = lineText;
+					lineElement.className = "ocr-result-text-element";
+					lineElement.style.fontSize = `${fontSize}px`;
+					lineElement.style.lineHeight = `${lineHeightRatio}`;
+					lineElement.style.color = fg;
+					lineElement.style.whiteSpace = "nowrap";
+					lineElement.style.overflow = "hidden";
+					lineElement.style.textOverflow = "ellipsis";
+					lineElement.style.cursor = "text";
+					lineElement.setAttribute("onmousedown", "event.stopPropagation();");
+					textWrapElement.appendChild(lineElement);
+				}
 
-					if (ignoreScale) {
-						textElement.style.whiteSpace = "normal";
-						textElement.style.fontSize = "16px";
-						textElement.style.wordBreak = "break-all";
-					} else {
-						textElement.style.fontSize = "12px";
-						textElement.style.whiteSpace = "nowrap";
-						textWrapElement.style.textAlign = "center";
-					}
+				textContainerElement.appendChild(bgElement);
+				textContainerElement.appendChild(textWrapElement);
+			} else {
+				// --- OCR 原文模式 / ignoreScale 模式：逐塊渲染 ---
+				await Promise.all(
+					validBlocks.map(async (block) => {
+						const rectLeftTopX = block.box_points[0].x * transformScale;
+						const rectLeftTopY = block.box_points[0].y * transformScale;
+						const rectRightTopX = block.box_points[1].x * transformScale;
+						const rectRightTopY = block.box_points[1].y * transformScale;
+						const rectRightBottomX = block.box_points[2].x * transformScale;
+						const rectRightBottomY = block.box_points[2].y * transformScale;
+						const rectLeftBottomX = block.box_points[3].x * transformScale;
+						const rectLeftBottomY = block.box_points[3].y * transformScale;
 
-					textElement.setAttribute("onmousedown", "event.stopPropagation();");
-					textElement.style.cursor = "text";
+						const centerX =
+							(rectLeftTopX +
+								rectRightTopX +
+								rectRightBottomX +
+								rectLeftBottomX) /
+							4;
+						const centerY =
+							(rectLeftTopY +
+								rectRightTopY +
+								rectRightBottomY +
+								rectLeftBottomY) /
+							4;
 
-					textWrapElement.appendChild(textElement);
-					textContainerElement.appendChild(textBackgroundElement);
-					textContainerElement.appendChild(textWrapElement);
+						const rotationRad = Math.atan2(
+							rectRightTopY - rectLeftTopY,
+							rectRightTopX - rectLeftTopX,
+						);
+						let rotationDeg = rotationRad * (180 / Math.PI);
 
-					await new Promise((resolve) => {
-						setTimeout(() => {
-							let textWidth = textElement.clientWidth;
-							let textHeight = textElement.clientHeight;
-							if (isVertical) {
-								textWidth -= 1;
-							} else {
-								textHeight -= 1;
-							}
+						if (Math.abs(rotationDeg) < ROTATION_THRESHOLD) {
+							rotationDeg = 0;
+						}
 
-							const scale = Math.min(height / textHeight, width / textWidth);
-							textElement.style.transform = `scale(${scale})`;
-							const leftWidth = Math.max(0, width - textWidth * scale);
-							let letterSpaceWidth = 0;
-							if (textElement.innerText.length > 1) {
-								const letterSpaceCount = textElement.innerText.length + 1;
-								letterSpaceWidth = leftWidth / letterSpaceCount / scale;
-							}
-							textElement.style.letterSpacing = `${letterSpaceWidth}px`;
-							textElement.style.textIndent = `${letterSpaceWidth}px`;
-							textBackgroundElement.style.transform =
-								textWrapElement.style.transform = `translate(${centerX - width * 0.5}px, ${centerY - height * 0.5}px) rotate(${rotationDeg}deg)`;
+						const width = Math.sqrt(
+							(rectRightTopX - rectLeftTopX) ** 2 +
+								(rectRightTopY - rectLeftTopY) ** 2,
+						);
+						const height = Math.sqrt(
+							(rectLeftBottomX - rectLeftTopX) ** 2 +
+								(rectLeftBottomY - rectLeftTopY) ** 2,
+						);
 
-							resolve(undefined);
-						}, 17);
-					});
-				}),
-			);
+						const textElement = document.createElement("div");
+						textElement.innerText = block.text;
+						textElement.style.display = "inline-block";
+						textElement.className = "ocr-result-text-element";
+
+						const textWrapElement = document.createElement("div");
+						const textBackgroundElement = document.createElement("div");
+						textBackgroundElement.className =
+							"ocr-result-text-background-element";
+						textBackgroundElement.style.position =
+							textWrapElement.style.position = "absolute";
+						textBackgroundElement.style.width =
+							textWrapElement.style.width = `${width}px`;
+						textBackgroundElement.style.height =
+							textWrapElement.style.height = `${height}px`;
+						textBackgroundElement.style.transformOrigin =
+							textWrapElement.style.transformOrigin = "center";
+
+						textWrapElement.style.display = "flex";
+						textWrapElement.style.alignItems = "center";
+						textWrapElement.style.justifyContent = "center";
+						textWrapElement.style.backgroundColor = "transparent";
+						textWrapElement.style.zIndex = "1";
+
+						if (isTranslated) {
+							const { bg, fg } = sampleCanvasBackgroundColor(block);
+							textBackgroundElement.style.backgroundColor = bg;
+							textElement.style.color = fg;
+						} else {
+							textBackgroundElement.style.backgroundColor = Color(
+								token.colorBgContainer,
+							)
+								.alpha(0.42)
+								.toString();
+							textElement.style.color = token.colorText;
+						}
+
+						const isVertical = !ignoreScale && height > width * 1.5;
+						if (isVertical) {
+							textWrapElement.style.writingMode = "vertical-rl";
+						}
+
+						if (ignoreScale) {
+							textElement.style.whiteSpace = "normal";
+							textElement.style.fontSize = "16px";
+							textElement.style.wordBreak = "break-all";
+						} else {
+							textElement.style.fontSize = "12px";
+							textElement.style.whiteSpace = "nowrap";
+							textWrapElement.style.textAlign = "center";
+						}
+
+						textElement.setAttribute("onmousedown", "event.stopPropagation();");
+						textElement.style.cursor = "text";
+
+						textWrapElement.appendChild(textElement);
+						textContainerElement.appendChild(textBackgroundElement);
+						textContainerElement.appendChild(textWrapElement);
+
+						await new Promise((resolve) => {
+							setTimeout(() => {
+								let textWidth = textElement.clientWidth;
+								let textHeight = textElement.clientHeight;
+								if (isVertical) {
+									textWidth -= 1;
+								} else {
+									textHeight -= 1;
+								}
+
+								const scale = Math.min(height / textHeight, width / textWidth);
+								textElement.style.transform = `scale(${scale})`;
+								const leftWidth = Math.max(0, width - textWidth * scale);
+								let letterSpaceWidth = 0;
+								if (textElement.innerText.length > 1) {
+									const letterSpaceCount = textElement.innerText.length + 1;
+									letterSpaceWidth = leftWidth / letterSpaceCount / scale;
+								}
+								textElement.style.letterSpacing = `${letterSpaceWidth}px`;
+								textElement.style.textIndent = `${letterSpaceWidth}px`;
+								textBackgroundElement.style.transform =
+									textWrapElement.style.transform = `translate(${centerX - width * 0.5}px, ${centerY - height * 0.5}px) rotate(${rotationDeg}deg)`;
+
+								resolve(undefined);
+							}, 17);
+						});
+					}),
+				);
+			}
 			setTextContainerContent(
 				textContainerElement.innerHTML ? textContainerElement.innerHTML : " ",
 			);
