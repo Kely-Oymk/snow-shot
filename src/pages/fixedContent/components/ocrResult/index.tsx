@@ -97,6 +97,119 @@ export const covertOcrResultToText = (ocrResult: OcrDetectResult) => {
 	return ocrResult.text_blocks.map((block) => block.text).join("\n");
 };
 
+/**
+ * 對文本塊按閱讀順序進行排序（從上到下，從左到右）
+ */
+export const sortTextBlocks = (blocks: OcrDetectResult["text_blocks"]) => {
+	return [...blocks].sort((a, b) => {
+		const ay =
+			(a.box_points[0].y +
+				a.box_points[1].y +
+				a.box_points[2].y +
+				a.box_points[3].y) /
+			4;
+		const by =
+			(b.box_points[0].y +
+				b.box_points[1].y +
+				b.box_points[2].y +
+				b.box_points[3].y) /
+			4;
+
+		// 判斷是否在同一行（容差為平均高度的一半）
+		const aHeight = Math.sqrt(
+			(a.box_points[3].x - a.box_points[0].x) ** 2 +
+				(a.box_points[3].y - a.box_points[0].y) ** 2,
+		);
+		const bHeight = Math.sqrt(
+			(b.box_points[3].x - b.box_points[0].x) ** 2 +
+				(b.box_points[3].y - b.box_points[0].y) ** 2,
+		);
+		const rowThreshold = Math.min(aHeight, bHeight) / 2;
+
+		if (Math.abs(ay - by) > rowThreshold) {
+			return ay - by;
+		}
+
+		const ax =
+			(a.box_points[0].x +
+				a.box_points[1].x +
+				a.box_points[2].x +
+				a.box_points[3].x) /
+			4;
+		const bx =
+			(b.box_points[0].x +
+				b.box_points[1].x +
+				b.box_points[2].x +
+				b.box_points[3].x) /
+			4;
+		return ax - bx;
+	});
+};
+
+export type ReadingModeParagraph = {
+	text: string;
+	points: { x: number; y: number }[]; // 4 points: tl, tr, br, bl
+};
+
+/**
+ * 將相鄰的文本塊合併為段落（閱讀模式）
+ */
+export const mergeBlocksIntoParagraphs = (
+	blocks: OcrDetectResult["text_blocks"],
+): ReadingModeParagraph[] => {
+	if (blocks.length === 0) return [];
+	const sorted = sortTextBlocks(blocks);
+	const paragraphs: ReadingModeParagraph[] = [];
+
+	let currentGroup: OcrDetectResult["text_blocks"] = [];
+
+	sorted.forEach((block) => {
+		if (currentGroup.length === 0) {
+			currentGroup.push(block);
+		} else {
+			const last = currentGroup[currentGroup.length - 1];
+			// 垂直距離檢測
+			const ay = (block.box_points[0].y + block.box_points[3].y) / 2;
+			const py = (last.box_points[0].y + last.box_points[3].y) / 2;
+			const ph = last.box_points[3].y - last.box_points[0].y;
+
+			// 如果在同一行或垂直距離在一個行高以內，則視為同一段
+			if (Math.abs(ay - py) < ph * 1.6) {
+				currentGroup.push(block);
+			} else {
+				paragraphs.push(createParagraphFromBlocks(currentGroup));
+				currentGroup = [block];
+			}
+		}
+	});
+	if (currentGroup.length > 0)
+		paragraphs.push(createParagraphFromBlocks(currentGroup));
+	return paragraphs;
+};
+
+const createParagraphFromBlocks = (
+	group: OcrDetectResult["text_blocks"],
+): ReadingModeParagraph => {
+	const text = group.map((b) => b.text).join(" ");
+	const allX = group.flatMap((b) => b.box_points.map((p) => p.x));
+	const allY = group.flatMap((b) => b.box_points.map((p) => p.y));
+
+	const minX = Math.min(...allX);
+	const maxX = Math.max(...allX);
+	const minY = Math.min(...allY);
+	const maxY = Math.max(...allY);
+
+	return {
+		text,
+		points: [
+			{ x: minX, y: minY },
+			{ x: maxX, y: minY },
+			{ x: maxX, y: maxY },
+			{ x: minX, y: maxY },
+		],
+	};
+};
+
 export enum OcrResultType {
 	Ocr = "ocr",
 	Translated = "translated",
@@ -225,6 +338,10 @@ export const OcrResult: React.FC<{
 		);
 
 	const enableRef = useRef<boolean>(false);
+	const captureBoundingBoxInfoRef = useRef<CaptureBoundingBoxInfo | undefined>(
+		undefined,
+	);
+	const canvasRef = useRef<HTMLCanvasElement | undefined>(undefined);
 	const setEnable = useCallback(
 		(enable: boolean | ((enable: boolean) => boolean)) => {
 			if (!containerElementRef.current) {
@@ -248,8 +365,97 @@ export const OcrResult: React.FC<{
 		[],
 	);
 
-	const selectRectRef = useRef<ElementRect>(undefined);
-	const monitorScaleFactorRef = useRef<number>(undefined);
+	const selectRectRef = useRef<ElementRect | undefined>(undefined);
+	const monitorScaleFactorRef = useRef<number | undefined>(undefined);
+
+	const sampleCanvasBackgroundColor = useCallback(
+		(block: OcrDetectResult["text_blocks"][0]): { bg: string; fg: string } => {
+			const canvas = canvasRef.current;
+			if (!canvas) {
+				return { bg: "#ffffff", fg: "#000000" };
+			}
+			const ctx = canvas.getContext("2d");
+			if (!ctx) {
+				return { bg: "#ffffff", fg: "#000000" };
+			}
+
+			const points = block.box_points;
+			const padding = 4;
+			const regionX = Math.max(
+				0,
+				Math.floor(Math.min(points[0].x, points[3].x)) - padding,
+			);
+			const regionY = Math.max(
+				0,
+				Math.floor(Math.min(points[0].y, points[1].y)) - padding,
+			);
+			const regionMaxX = Math.min(
+				canvas.width,
+				Math.ceil(Math.max(points[1].x, points[2].x)) + padding,
+			);
+			const regionMaxY = Math.min(
+				canvas.height,
+				Math.ceil(Math.max(points[2].y, points[3].y)) + padding,
+			);
+			const regionW = regionMaxX - regionX;
+			const regionH = regionMaxY - regionY;
+
+			if (regionW <= 0 || regionH <= 0) {
+				return { bg: "#ffffff", fg: "#000000" };
+			}
+
+			const imageData = ctx.getImageData(regionX, regionY, regionW, regionH);
+			const data = imageData.data;
+
+			let totalR = 0;
+			let totalG = 0;
+			let totalB = 0;
+			let count = 0;
+
+			const sampleEdge = (lx: number, ly: number) => {
+				const px = Math.round(lx) - regionX;
+				const py = Math.round(ly) - regionY;
+				if (px < 0 || px >= regionW || py < 0 || py >= regionH) return;
+				const idx = (py * regionW + px) * 4;
+				totalR += data[idx];
+				totalG += data[idx + 1];
+				totalB += data[idx + 2];
+				count++;
+			};
+
+			const minX = Math.floor(Math.min(points[0].x, points[3].x));
+			const maxX = Math.ceil(Math.max(points[1].x, points[2].x));
+			const minY = Math.floor(Math.min(points[0].y, points[1].y));
+			const maxY = Math.ceil(Math.max(points[2].y, points[3].y));
+			const stepX = Math.max(1, Math.floor((maxX - minX) / 5));
+			const stepY = Math.max(1, Math.floor((maxY - minY) / 5));
+
+			for (let x = minX; x <= maxX; x += stepX) {
+				sampleEdge(x, minY - padding);
+				sampleEdge(x, maxY + padding);
+			}
+			for (let y = minY; y <= maxY; y += stepY) {
+				sampleEdge(minX - padding, y);
+				sampleEdge(maxX + padding, y);
+			}
+
+			if (count === 0) {
+				return { bg: "#ffffff", fg: "#000000" };
+			}
+
+			const avgR = Math.round(totalR / count);
+			const avgG = Math.round(totalG / count);
+			const avgB = Math.round(totalB / count);
+			const luminance = (0.299 * avgR + 0.587 * avgG + 0.114 * avgB) / 255;
+
+			return {
+				bg: `rgb(${avgR}, ${avgG}, ${avgB})`,
+				fg: luminance > 0.5 ? "#000000" : "#ffffff",
+			};
+		},
+		[],
+	);
+
 	const updateOcrTextElements = useCallback(
 		async (
 			ocrResult: OcrDetectResult,
@@ -274,15 +480,22 @@ export const OcrResult: React.FC<{
 
 			const transformScale = 1 / monitorScaleFactor;
 
-			const baseX = selectRect.min_x * transformScale;
-			const baseY = selectRect.min_y * transformScale;
-
 			const textContainerElement = textContainerElementRef.current;
 			const textIframeContainerWrapElement =
 				textIframeContainerElementWrapRef.current;
 			if (!textContainerElement || !textIframeContainerWrapElement) {
 				return;
 			}
+
+			// 檢測是否為固定窗口模式（當窗口尺寸與選區縮放後的尺寸一致時）
+			const isFixedWindow =
+				Math.abs(
+					window.innerWidth -
+						(selectRect.max_x - selectRect.min_x) * transformScale,
+				) < 10;
+
+			const baseX = isFixedWindow ? 0 : selectRect.min_x * transformScale;
+			const baseY = isFixedWindow ? 0 : selectRect.min_y * transformScale;
 
 			if (containerElementRef.current && !options?.ignoreResetValue) {
 				containerElementRef.current.style.opacity = "0";
@@ -310,12 +523,14 @@ export const OcrResult: React.FC<{
 				return;
 			}
 
-			await Promise.all(
-				ocrResult.text_blocks.map(async (block) => {
-					if (Number.isNaN(block.text_score) || block.text_score < 0.3) {
-						return null;
-					}
+			const isTranslated = ocrResultType === OcrResultType.Translated;
 
+			const validBlocks = ocrResult.text_blocks.filter(
+				(block) => !Number.isNaN(block.text_score) && block.text_score >= 0.3,
+			);
+
+			await Promise.all(
+				validBlocks.map(async (block) => {
 					const rectLeftTopX = block.box_points[0].x * transformScale;
 					const rectLeftTopY = block.box_points[0].y * transformScale;
 					const rectRightTopX = block.box_points[1].x * transformScale;
@@ -325,7 +540,6 @@ export const OcrResult: React.FC<{
 					const rectLeftBottomX = block.box_points[3].x * transformScale;
 					const rectLeftBottomY = block.box_points[3].y * transformScale;
 
-					// 计算矩形中心点
 					const centerX =
 						(rectLeftTopX +
 							rectRightTopX +
@@ -339,19 +553,16 @@ export const OcrResult: React.FC<{
 							rectLeftBottomY) /
 						4;
 
-					// 计算矩形旋转角度 (使用顶边与水平线的夹角)
 					const rotationRad = Math.atan2(
 						rectRightTopY - rectLeftTopY,
 						rectRightTopX - rectLeftTopX,
 					);
 					let rotationDeg = rotationRad * (180 / Math.PI);
 
-					// 如果旋转角度小于阈值，则视为误差，不进行旋转
 					if (Math.abs(rotationDeg) < ROTATION_THRESHOLD) {
 						rotationDeg = 0;
 					}
 
-					// 计算宽度和高度
 					const width = Math.sqrt(
 						(rectRightTopX - rectLeftTopX) ** 2 +
 							(rectRightTopY - rectLeftTopY) ** 2,
@@ -363,7 +574,6 @@ export const OcrResult: React.FC<{
 
 					const textElement = document.createElement("div");
 					textElement.innerText = block.text;
-					textElement.style.color = token.colorText;
 					textElement.style.display = "inline-block";
 					textElement.className = "ocr-result-text-element";
 
@@ -386,11 +596,18 @@ export const OcrResult: React.FC<{
 					textWrapElement.style.backgroundColor = "transparent";
 					textWrapElement.style.zIndex = "1";
 
-					textBackgroundElement.style.backgroundColor = Color(
-						token.colorBgContainer,
-					)
-						.alpha(0.42)
-						.toString();
+					if (isTranslated) {
+						const { bg, fg } = sampleCanvasBackgroundColor(block);
+						textBackgroundElement.style.backgroundColor = bg;
+						textElement.style.color = fg;
+					} else {
+						textBackgroundElement.style.backgroundColor = Color(
+							token.colorBgContainer,
+						)
+							.alpha(0.42)
+							.toString();
+						textElement.style.color = token.colorText;
+					}
 
 					const isVertical = !ignoreScale && height > width * 1.5;
 					if (isVertical) {
@@ -426,10 +643,9 @@ export const OcrResult: React.FC<{
 
 							const scale = Math.min(height / textHeight, width / textWidth);
 							textElement.style.transform = `scale(${scale})`;
-							const leftWidth = Math.max(0, width - textWidth * scale); // 文本的宽度可能小于 OCR 识别的宽度
+							const leftWidth = Math.max(0, width - textWidth * scale);
 							let letterSpaceWidth = 0;
 							if (textElement.innerText.length > 1) {
-								// letterSpace 对于每个字符都生效，行首也要加一个间距，所以 +1
 								const letterSpaceCount = textElement.innerText.length + 1;
 								letterSpaceWidth = leftWidth / letterSpaceCount / scale;
 							}
@@ -444,13 +660,18 @@ export const OcrResult: React.FC<{
 				}),
 			);
 			setTextContainerContent(
-				textContainerElement.innerHTML ? textContainerElement.innerHTML : " ", // 避免空字符串导致 iframe 内容为空
+				textContainerElement.innerHTML ? textContainerElement.innerHTML : " ",
 			);
 			if (containerElementRef.current && enableRef.current) {
 				containerElementRef.current.style.opacity = "1";
 			}
 		},
-		[token.colorBgContainer, token.colorText, setCurrentOcrResult],
+		[
+			token.colorBgContainer,
+			token.colorText,
+			setCurrentOcrResult,
+			sampleCanvasBackgroundColor,
+		],
 	);
 	const setScale = useCallback((scale: number) => {
 		if (
@@ -576,6 +797,10 @@ export const OcrResult: React.FC<{
 	] = useStateRef<AppOcrResult | undefined>(undefined);
 	const initDrawCanvas = useCallback(
 		async (params: OcrResultInitDrawCanvasParams) => {
+			const { selectRect, canvas, captureBoundingBoxInfo } = params;
+			captureBoundingBoxInfoRef.current = captureBoundingBoxInfo;
+			canvasRef.current = canvas;
+
 			if (!isReady?.(PLUGIN_ID_RAPID_OCR)) {
 				return;
 			}
@@ -589,11 +814,10 @@ export const OcrResult: React.FC<{
 			requestIdRef.current++;
 			const currentRequestId = requestIdRef.current;
 
-			const { selectRect, canvas } = params;
-
+			selectRectRef.current = selectRect;
 			monitorScaleFactorRef.current = window.devicePixelRatio;
 
-			let ocrResult:
+			let localOcrResult:
 				| {
 						result: OcrDetectResult;
 						ignoreScale: boolean;
@@ -601,7 +825,6 @@ export const OcrResult: React.FC<{
 				| undefined;
 
 			if (params.allOcrResult) {
-				selectRectRef.current = selectRect;
 				setOcrResult(params.allOcrResult.ocrResult);
 				setTranslatorOcrResult(params.allOcrResult.translatedResult);
 				setVisionModelHtmlResult(params.allOcrResult.visionModelHtmlResult);
@@ -659,9 +882,11 @@ export const OcrResult: React.FC<{
 				return;
 			} else {
 				try {
+					const factor =
+						monitorScaleFactorRef.current || window.devicePixelRatio || 1;
 					const tempOcrResult = await ocrDetectByCanvas(
 						canvas,
-						monitorScaleFactorRef.current,
+						factor,
 						getAppSettings()[AppSettingsGroup.SystemScreenshot].ocrDetectAngle,
 					);
 
@@ -670,8 +895,11 @@ export const OcrResult: React.FC<{
 						return;
 					}
 
-					ocrResult = {
-						result: tempOcrResult,
+					localOcrResult = {
+						result: {
+							...tempOcrResult,
+							text_blocks: sortTextBlocks(tempOcrResult.text_blocks),
+						},
 						ignoreScale: false,
 					};
 				} finally {
@@ -679,22 +907,17 @@ export const OcrResult: React.FC<{
 				}
 			}
 
-			// 如果请求 ID 不一致，说明 OCR 检测中切换工具了，不进行更新
-			if (currentRequestId !== requestIdRef.current) {
+			if (currentRequestId !== requestIdRef.current || !localOcrResult) {
 				return;
 			}
 
-			selectRectRef.current = selectRect;
-			setOcrResult({
-				result: ocrResult.result,
-				ignoreScale: ocrResult.ignoreScale,
-			});
+			setOcrResult(localOcrResult);
 			updateOcrTextElements(
-				ocrResult.result,
-				ocrResult.ignoreScale,
+				localOcrResult.result,
+				localOcrResult.ignoreScale,
 				OcrResultType.Ocr,
 			);
-			onOcrDetect?.(ocrResult.result);
+			onOcrDetect?.(localOcrResult.result);
 		},
 		[
 			isReady,
@@ -722,6 +945,7 @@ export const OcrResult: React.FC<{
 			setVisionModelHtmlResult(undefined);
 			setVisionModelMarkdownResult(undefined);
 			const { canvas } = params;
+			canvasRef.current = canvas;
 
 			selectRectRef.current = {
 				min_x: 0,
@@ -731,28 +955,44 @@ export const OcrResult: React.FC<{
 			};
 			monitorScaleFactorRef.current = params.monitorScaleFactor;
 
-			let ocrResult: OcrDetectResult | undefined;
+			let localOcrResult: OcrDetectResult | undefined;
 			try {
-				ocrResult = await ocrDetectByCanvas(
+				const factor =
+					monitorScaleFactorRef.current || params.monitorScaleFactor || 1;
+				localOcrResult = await ocrDetectByCanvas(
 					canvas,
-					monitorScaleFactorRef.current,
+					factor,
 					getAppSettings()[AppSettingsGroup.SystemScreenshot].ocrDetectAngle,
 				);
 			} finally {
 				releaseOcrSession();
 			}
 
-			if (!ocrResult) {
+			if (!localOcrResult) {
 				appError("[ocrDetectByCanvas] ocrDetectByCanvas failed");
 				return;
 			}
 
+			const sortedTextBlocks = sortTextBlocks(localOcrResult.text_blocks);
 			setOcrResult({
-				result: ocrResult,
+				result: {
+					...localOcrResult,
+					text_blocks: sortedTextBlocks,
+				},
 				ignoreScale: false,
 			});
-			updateOcrTextElements(ocrResult, false, OcrResultType.Ocr);
-			onOcrDetect?.(ocrResult);
+			updateOcrTextElements(
+				{
+					...localOcrResult,
+					text_blocks: sortedTextBlocks,
+				},
+				false,
+				OcrResultType.Ocr,
+			);
+			onOcrDetect?.({
+				...localOcrResult,
+				text_blocks: sortedTextBlocks,
+			});
 		},
 		[
 			getAppSettings,
@@ -1405,6 +1645,7 @@ export const OcrResult: React.FC<{
 				...style,
 			}}
 			className="ocr-result-container"
+			data-ocr-result-type={currentOcrResult?.ocrResultType ?? ""}
 			ref={containerElementRef}
 			onContextMenu={handleContainerContextMenu}
 			onWheel={onWheel}
@@ -1480,8 +1721,12 @@ export const OcrResult: React.FC<{
                     border: none;
                 }
 
-                :global(.ocr-result-text-background-element) {
+                :global(.ocr-result-container[data-ocr-result-type="ocr"] .ocr-result-text-background-element) {
                     backdrop-filter: blur(2.4px);
+                }
+
+                :global(.ocr-result-container[data-ocr-result-type="translated"] .ocr-result-text-background-element) {
+                    backdrop-filter: none;
                 }
 
                 :global(.ocr-result-text-element) {

@@ -13,12 +13,12 @@ import {
 } from "@/pages/settings/functionSettings/extra";
 import { CUSTOM_MODEL_PREFIX } from "@/pages/tools/chat/page";
 import { getTranslationPrompt } from "@/pages/tools/translation/extra";
-import { appFetch, getUrl, type ServiceResponse } from "@/services/tools";
+import { appFetch, getUrl } from "@/services/tools";
 import { type ChatModel, getChatModelsWithCache } from "@/services/tools/chat";
 import {
 	getTranslationTypesWithCache,
-	translate,
 	translateTextDeepL,
+	translateTextOllama,
 } from "@/services/tools/translation";
 import {
 	type AppSettingsData,
@@ -29,7 +29,6 @@ import {
 } from "@/types/appSettings";
 import {
 	type DeepLTranslateResult,
-	type TranslateData,
 	TranslationDomain,
 	TranslationType,
 	type TranslationTypeOption,
@@ -202,6 +201,10 @@ export const useTranslationRequest = (options?: {
 			switch (apiConfigType) {
 				case TranslationApiType.DeepL:
 					return intl.formatMessage({ id: "tools.translation.type.deepl" });
+				case TranslationApiType.Ollama:
+					return intl.formatMessage({ id: "tools.translation.type.ollama" });
+				case TranslationApiType.OpenAI:
+					return intl.formatMessage({ id: "tools.translation.type.openai" });
 				default:
 					return apiConfigType;
 			}
@@ -291,11 +294,40 @@ export const useTranslationRequest = (options?: {
 				content: string;
 			}[];
 		}> => {
+			const debugLog = (msg: string, data?: unknown) => {
+				appError(msg, data);
+				console.error("[customTranslation]", msg, data);
+			};
+
+			debugLog("[customTranslation] Started", {
+				translationType: params.translationType,
+				supportedTypes: supportedTranslationTypesRef.current.map((item) => ({
+					type: item.type,
+					name: item.name,
+					isOfficial: item.isOfficial,
+					hasApiConfig: "apiConfig" in item,
+					hasTranslationApiConfig: "translationApiConfig" in item,
+				})),
+			});
+
 			const config = supportedTranslationTypesRef.current.find(
 				(item) => item.type === params.translationType,
 			);
 
+			debugLog("[customTranslation] Config lookup result", {
+				found: !!config,
+				config: config
+					? {
+							type: config.type,
+							name: config.name,
+							isOfficial: config.isOfficial,
+						}
+					: null,
+			});
+
 			if (!config || typeof config.type !== "string") {
+				debugLog("[customTranslation] Config not found or invalid type");
+				message.error(`找不到翻译配置：${params.translationType}`);
 				return {
 					success: false,
 				};
@@ -346,6 +378,161 @@ export const useTranslationRequest = (options?: {
 						})),
 					};
 				}
+
+				// 处理 Ollama 翻译 API
+				if (config.type === TranslationApiType.Ollama) {
+					const apiModel = config.translationApiConfig.api_model || "";
+					if (!apiModel) {
+						debugLog("[customTranslation] Ollama API model is missing");
+						message.error("API 模型不能为空");
+						return {
+							success: false,
+						};
+					}
+
+					// Ollama API 端点：/api/chat
+					let apiUri = config.translationApiConfig.api_uri;
+					// 如果用户输入的是基础 URI（没有/api/chat），自动添加
+					if (!apiUri.endsWith("/api/chat")) {
+						apiUri = `${apiUri.replace(/\/$/, "")}/api/chat`;
+					}
+
+					setStartTranslateLoading(true);
+
+					let result: string | undefined;
+					try {
+						result = await translateTextOllama(
+							apiUri,
+							apiModel,
+							params.sourceContent,
+							params.sourceLanguage,
+							params.targetLanguage,
+							params.translationDomain,
+							translationConfig?.translationSystemPrompt ??
+								defaultTranslationPrompt,
+						);
+					} catch (error) {
+						appError("[customTranslation] translateTextOllama error", error);
+					}
+
+					setStartTranslateLoading(false);
+
+					if (!result) {
+						return {
+							success: false,
+						};
+					}
+
+					// 按 %% 分割翻译结果，恢复为多个文本块
+					const resultArray = result.split("%%").map((item) => ({
+						content: item.trim(),
+					}));
+					options?.onComplete?.(resultArray, params.requestId);
+					setTranslatedContent(result);
+
+					return {
+						success: true,
+						result: resultArray,
+					};
+				}
+
+				// 处理 OpenAI 兼容格式的翻译 API
+				if (config.type === TranslationApiType.OpenAI) {
+					const apiModel = config.translationApiConfig.api_model || "";
+					if (!apiModel) {
+						debugLog("[customTranslation] OpenAI API model is missing");
+						message.error("API 模型不能为空");
+						return {
+							success: false,
+						};
+					}
+
+					const client = new OpenAI({
+						apiKey: config.translationApiConfig.api_key || "sk-no-key-required",
+						baseURL: config.translationApiConfig.api_uri,
+						dangerouslyAllowBrowser: true,
+						fetch: appFetch,
+					});
+
+					setStartTranslateLoading(true);
+
+					let responseContent: string = "";
+					try {
+						appError("[customTranslation] Creating OpenAI client", {
+							api_uri: config.translationApiConfig.api_uri,
+							api_model: apiModel,
+						});
+
+						const streamResponse = await client.chat.completions.create({
+							model: apiModel,
+							messages: [
+								{
+									role: "system",
+									content: getTranslationPrompt(
+										translationConfig?.translationSystemPrompt ??
+											defaultTranslationPrompt,
+										sourceLanguage,
+										targetLanguage,
+										translationDomain,
+									),
+								},
+								{
+									role: "user",
+									content: params.sourceContent.join("%%"),
+								},
+							],
+							max_completion_tokens: chatConfig?.maxTokens ?? 4096,
+							temperature: chatConfig?.temperature ?? 1,
+							stream: true,
+						});
+
+						appError("[customTranslation] Got stream response");
+
+						setDeltaTranslateLoading(true);
+						try {
+							setTranslatedContent("");
+							for await (const event of streamResponse) {
+								if (
+									event.choices.length > 0 &&
+									event.choices[0].delta.content
+								) {
+									setTranslatedContent(
+										(prevContent) =>
+											`${prevContent}${event.choices[0].delta.content}`,
+									);
+									responseContent += event.choices[0].delta.content;
+									options?.onDeltaContent?.(event.choices[0].delta.content);
+								}
+							}
+							appError("[customTranslation] Stream completed", {
+								responseContent,
+							});
+						} catch (error) {
+							appError("[customTranslation] streamResponse error", error);
+							throw error;
+						}
+						setDeltaTranslateLoading(false);
+					} catch (error) {
+						appError("[customTranslation] error", error);
+						message.error(`翻译失败：${(error as Error).message}`);
+					} finally {
+						setStartTranslateLoading(false);
+					}
+
+					const result =
+						params.sourceContent.length > 1
+							? responseContent
+									.split("%%")
+									.map((item) => ({ content: trim(item) }))
+							: [{ content: responseContent }];
+
+					options?.onComplete?.(result, params.requestId);
+
+					return {
+						success: true,
+						result: [{ content: responseContent }],
+					};
+				}
 			}
 
 			if (!("apiConfig" in config)) {
@@ -365,6 +552,11 @@ export const useTranslationRequest = (options?: {
 
 			let responseContent: string = "";
 			try {
+				appError("[customTranslation] Creating client", {
+					api_uri: config.apiConfig.api_uri,
+					api_model: config.apiConfig.api_model,
+				});
+
 				const streamResponse = await client.chat.completions.create({
 					model: config.apiConfig.api_model.replace(CUSTOM_MODEL_PREFIX, ""),
 					messages: [
@@ -373,9 +565,9 @@ export const useTranslationRequest = (options?: {
 							content: getTranslationPrompt(
 								translationConfig?.translationSystemPrompt ??
 									defaultTranslationPrompt,
-								sourceLanguage,
-								targetLanguage,
-								translationDomain,
+								params.sourceLanguage,
+								params.targetLanguage,
+								params.translationDomain,
 							),
 						},
 						{
@@ -387,6 +579,8 @@ export const useTranslationRequest = (options?: {
 					temperature: chatConfig?.temperature ?? 1,
 					stream: true,
 				});
+
+				appError("[customTranslation] Got stream response");
 
 				setDeltaTranslateLoading(true);
 				try {
@@ -401,12 +595,15 @@ export const useTranslationRequest = (options?: {
 							options?.onDeltaContent?.(event.choices[0].delta.content);
 						}
 					}
+					appError("[customTranslation] Stream completed", { responseContent });
 				} catch (error) {
 					appError("[customTranslation] streamResponse error", error);
+					throw error;
 				}
 				setDeltaTranslateLoading(false);
 			} catch (error) {
 				appError("[customTranslation] error", error);
+				message.error(`翻译失败：${(error as Error).message}`);
 			} finally {
 				setStartTranslateLoading(false);
 			}
@@ -433,6 +630,7 @@ export const useTranslationRequest = (options?: {
 			options,
 			translationConfig?.translationSystemPrompt,
 			setTranslatedContent,
+			message,
 		],
 	);
 
@@ -442,16 +640,6 @@ export const useTranslationRequest = (options?: {
 			const translationDomain = translationDomainRef.current;
 			const sourceLanguage = sourceLanguageRef.current;
 			const targetLanguage = targetLanguageRef.current;
-
-			if (options?.lazyLoad) {
-				await reloadOnlineConfigs();
-				await new Promise((resolve) => setTimeout(resolve, 17));
-			}
-
-			if (reloadOnlineConfigsPromiseRef.current) {
-				await reloadOnlineConfigsPromiseRef.current;
-				await new Promise((resolve) => setTimeout(resolve, 17));
-			}
 
 			if (typeof translationType === "string") {
 				const result = await customTranslation({
@@ -467,49 +655,16 @@ export const useTranslationRequest = (options?: {
 				}
 			}
 
-			setStartTranslateLoading(true);
-			let translateResult:
-				| ServiceResponse<TranslateData | undefined>
-				| undefined;
-			try {
-				translateResult = await translate({
-					content: sourceContent,
-					from: sourceLanguage,
-					to: targetLanguage,
-					domain: translationDomain,
-					type: translationType as TranslationType, // 如果没找到自定义模型，则报错
-				});
-			} catch (error) {
-				appError("[requestTranslate] error", error);
-				message.error("-1: Unknown error");
-			}
-
-			setStartTranslateLoading(false);
-
-			if (
-				!translateResult ||
-				!translateResult.success() ||
-				!translateResult.data?.results.length
-			) {
-				return;
-			}
-
-			options?.onComplete?.(translateResult.data?.results, requestId);
-			setTranslatedContent(
-				translateResult.data?.results.map((item) => item.content).join("\n") ??
-					"",
-			);
+			appError("[requestTranslate] No valid translation type found");
+			message.error("翻译失败：未找到有效的翻译配置");
 		},
 		[
 			customTranslation,
-			options,
 			sourceLanguageRef,
 			message,
 			targetLanguageRef,
 			translationDomainRef,
 			translationTypeRef,
-			setTranslatedContent,
-			reloadOnlineConfigs,
 		],
 	);
 
