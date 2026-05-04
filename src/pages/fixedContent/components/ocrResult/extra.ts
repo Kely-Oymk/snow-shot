@@ -48,154 +48,160 @@ export const getOcrResultIframeSrcDoc = (
 	}
 
 	return `<head><meta name="color-scheme" content="light dark"></meta></head>
-                                <body>${textContent}</body>
-                        <style>
-                            html {
-                                height: 100%;
-                                width: 100%;
-                                background-color: ${ocrResultType === OcrResultType.VisionModelHtml ? (token?.colorBgContainer ?? "transparent") : "transparent"};
-                                ${ocrResultType === OcrResultType.VisionModelHtml ? `color: ${token?.colorText ?? "inherit"}` : ""}
-                            }
+				<body>${textContent}</body>
+			<style>
+				html {
+					height: 100%;
+					width: 100%;
+					background-color: ${ocrResultType === OcrResultType.VisionModelHtml ? (token?.colorBgContainer ?? "transparent") : "transparent"};
+					${ocrResultType === OcrResultType.VisionModelHtml ? `color: ${token?.colorText ?? "inherit"}` : ""}
+					font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+					-webkit-font-smoothing: antialiased;
+					-moz-osx-font-smoothing: grayscale;
+					text-rendering: optimizeLegibility;
+				}
 
-                            ${extraStyle}
+				${extraStyle}
 
-                            .ocr-result-text-background-element {
-                                opacity: 0;
-                            }
+				.ocr-result-text-background-element {
+					opacity: 0;
+				}
 
-                            .ocr-result-text-element {
-                                opacity: 1;
-                            }
+				.ocr-result-text-element {
+					opacity: 1;
+					line-height: 1.4;
+				}
 
-                            body {
-                                height: 100%;
-                                width: 100%;
-                                padding: 0;
-                                margin: 0;
-                                border: none;
-                                overflow: ${ocrResultType === OcrResultType.VisionModelHtml ? "auto" : "hidden"};
-                                ${enableDrag ? "cursor: grab;" : ""}
-                                background-color: transparent;
-                            }
-                            body:active {
-                                ${enableDrag ? "cursor: grabbing;" : ""}
-                            }
+				body {
+					height: 100%;
+					width: 100%;
+					padding: 0;
+					margin: 0;
+					border: none;
+					overflow: ${ocrResultType === OcrResultType.VisionModelHtml ? "auto" : "hidden"};
+					${enableDrag ? "cursor: grab;" : ""}
+					background-color: transparent;
+				}
+				body:active {
+					${enableDrag ? "cursor: grabbing;" : ""}
+				}
 
-                            * {
-                                -webkit-user-select: text !important;
-                                -moz-user-select: text !important;
-                                -ms-user-select: text !important;
-                                user-select: text !important;
-                            }
-                        </style>
-                        <script>
-                            document.oncopy = (e) => {
-                                if (${enableCopy ? "true" : "false"}) {
-                                    return;
-                                }
+				* {
+					-webkit-user-select: text !important;
+					-moz-user-select: text !important;
+					-ms-user-select: text !important;
+					user-select: text !important;
+				}
 
-                                e.preventDefault();
-                            };
+			</style>
+			<script>
+				document.oncopy = (e) => {
+					if (${enableCopy ? "true" : "false"}) {
+						return;
+					}
 
-                            document.oncontextmenu = (e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                window.parent.postMessage({
-                                    type: 'contextMenu',
-                                    eventData: {
-                                        type: 'contextmenu',
-                                        clientX: e.clientX,
-                                        clientY: e.clientY,
-                                    }
-                                }, '*');
-                            };
+					e.preventDefault();
+				};
 
-                            document.addEventListener('mousedown', (e) => {
-                                window.parent.postMessage({
-                                    type: 'mousedown',
-                                    clientX: e.clientX,
-                                    clientY: e.clientY,
-                                    button: e.button,
-                                    buttons: e.buttons,
-                                    ctrlKey: e.ctrlKey,
-                                    shiftKey: e.shiftKey,
-                                    altKey: e.altKey,
-                                    metaKey: e.metaKey,
-                                }, '*');
-                            });
+				document.oncontextmenu = (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					window.parent.postMessage({
+						type: 'contextMenu',
+						eventData: {
+							type: 'contextmenu',
+							clientX: e.clientX,
+							clientY: e.clientY,
+						}
+					}, '*');
+				};
 
-                            document.addEventListener('wheel', (e) => {
-                                e.preventDefault();
-                                window.parent.postMessage({
-                                    type: 'wheel',
-                                    eventData: {
-                                        deltaY: e.deltaY,
-                                        clientX: e.clientX,
-                                        clientY: e.clientY,
-                                        ctrlKey: e.ctrlKey,
-                                        shiftKey: e.shiftKey,
-                                        altKey: e.altKey,
-                                    },
-                                }, '*');
-                            });
+				document.addEventListener('mousedown', (e) => {
+					window.parent.postMessage({
+						type: 'mousedown',
+						clientX: e.clientX,
+						clientY: e.clientY,
+						button: e.button,
+						buttons: e.buttons,
+						ctrlKey: e.ctrlKey,
+						shiftKey: e.shiftKey,
+						altKey: e.altKey,
+						metaKey: e.metaKey,
+					}, '*');
+				});
 
-                            document.addEventListener('mousemove', (e) => {
-                                window.parent.postMessage({
-                                    type: 'mousemove',
-                                    clientX: e.clientX,
-                                    clientY: e.clientY,
-                                    button: e.button,
-                                    buttons: e.buttons,
-                                    ctrlKey: e.ctrlKey,
-                                    shiftKey: e.shiftKey,
-                                    altKey: e.altKey,
-                                    metaKey: e.metaKey,
-                                }, '*');
-                            });
+				document.addEventListener('wheel', (e) => {
+					e.preventDefault();
+					window.parent.postMessage({
+						type: 'wheel',
+						eventData: {
+							deltaY: e.deltaY,
+							clientX: e.clientX,
+							clientY: e.clientY,
+							ctrlKey: e.ctrlKey,
+							shiftKey: e.shiftKey,
+							altKey: e.altKey,
+						},
+					}, '*');
+				});
 
-                            document.onmouseup = (e) => {
-                                window.parent.postMessage({
-                                    type: 'mouseup',
-                                    clientX: e.clientX,
-                                    clientY: e.clientY,
-                                    button: e.button,
-                                    buttons: e.buttons,
-                                    ctrlKey: e.ctrlKey,
-                                    shiftKey: e.shiftKey,
-                                    altKey: e.altKey,
-                                    metaKey: e.metaKey,
-                                }, '*');
-                            };
+				document.addEventListener('mousemove', (e) => {
+					window.parent.postMessage({
+						type: 'mousemove',
+						clientX: e.clientX,
+						clientY: e.clientY,
+						button: e.button,
+						buttons: e.buttons,
+						ctrlKey: e.ctrlKey,
+						shiftKey: e.shiftKey,
+						altKey: e.altKey,
+						metaKey: e.metaKey,
+					}, '*');
+				});
 
-                            // 转发键盘事件到父窗口
-                            document.onkeydown = (e) => {
-                                window.parent.postMessage({
-                                    type: 'keydown',
-                                    key: e.key,
-                                    code: e.code,
-                                    keyCode: e.keyCode,
-                                    ctrlKey: e.ctrlKey,
-                                    shiftKey: e.shiftKey,
-                                    altKey: e.altKey,
-                                    metaKey: e.metaKey,
-                                    repeat: e.repeat,
-                                }, '*');
-                            };
+				document.onmouseup = (e) => {
+					window.parent.postMessage({
+						type: 'mouseup',
+						clientX: e.clientX,
+						clientY: e.clientY,
+						button: e.button,
+						buttons: e.buttons,
+						ctrlKey: e.ctrlKey,
+						shiftKey: e.shiftKey,
+						altKey: e.altKey,
+						metaKey: e.metaKey,
+					}, '*');
+				};
 
-                            document.onkeyup = (e) => {
-                                window.parent.postMessage({
-                                    type: 'keyup',
-                                    key: e.key,
-                                    code: e.code,
-                                    keyCode: e.keyCode,
-                                    ctrlKey: e.ctrlKey,
-                                    shiftKey: e.shiftKey,
-                                    altKey: e.altKey,
-                                    metaKey: e.metaKey,
-                                }, '*');
-                            };
-                        </script>
-                    `;
+				// 转发键盘事件到父窗口
+				document.onkeydown = (e) => {
+					window.parent.postMessage({
+						type: 'keydown',
+						key: e.key,
+						code: e.code,
+						keyCode: e.keyCode,
+						ctrlKey: e.ctrlKey,
+						shiftKey: e.shiftKey,
+						altKey: e.altKey,
+						metaKey: e.metaKey,
+						repeat: e.repeat,
+					}, '*');
+				};
+
+				document.onkeyup = (e) => {
+					window.parent.postMessage({
+						type: 'keyup',
+						key: e.key,
+						code: e.code,
+						keyCode: e.keyCode,
+						ctrlKey: e.ctrlKey,
+						shiftKey: e.shiftKey,
+						altKey: e.altKey,
+						metaKey: e.metaKey,
+					}, '*');
+				};
+			</script>
+		`;
 };
 
 /**
@@ -264,7 +270,7 @@ export function alignTranslatedBySourceProportion(
 	for (let k = 0; k < remainder; k++) {
 		floorParts[remainders[k].i] += 1;
 	}
-	const targetLens = floorParts; // 每段应取的“字素”数，和为 translatedTotal
+	const targetLens = floorParts; // 每段应取的"字素"数，和为 translatedTotal
 
 	// 4) 顺序切分译文，得到与源文本同段数的结果
 	const result: string[] = Array.from({ length: n }, () => "");

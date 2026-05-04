@@ -446,16 +446,40 @@ export const settings = {
 		"优化 AI 翻译的排版",
 	"settings.functionSettings.translationSettings.optimizeAiTranslationLayout.tip":
 		"文本识别翻译依赖翻译原文和翻译结果具有相同的排版关系，而 AI 的输出可能存在排版错误。开启后将尝试优化排版，但显示出的内容顺序可能与原文不一致",
+	"settings.functionSettings.translationSettings.ocrUnifiedFontSize":
+		"统一字号模式",
+	"settings.functionSettings.translationSettings.ocrUnifiedFontSize.tip":
+		"开启后，OCR 翻译结果将使用统一的基础字号显示，避免因检测框大小不同导致字号跳跃。文字过长时允许小幅缩放（0.8~1.2 倍）",
 	"settings.functionSettings.translationSettings.apiConfig": "API 配置",
 	"settings.functionSettings.translationSettings.apiConfig.apiType": "翻译服务",
 	"settings.functionSettings.translationSettings.apiConfig.apiType.deepL":
 		"DeepL",
+	"settings.functionSettings.translationSettings.apiConfig.apiType.ollama":
+		"Ollama",
+	"settings.functionSettings.translationSettings.apiConfig.apiType.openAI":
+		"OpenAI 兼容",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel":
+		"模型名称",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.tip":
+		"输入要使用的模型名称，如：gemma:4b",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.ollama.tip":
+		"输入 Ollama 模型名称，如：translategemma:4b",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.ollama.hint":
+		"提示：输入 API 地址后，应用会自动从 Ollama 服务器加载可用模型列表",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.required":
+		"请输入模型名称",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.select":
+		"从服务器选择",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.select.placeholder":
+		"从服务器加载模型列表...",
 	"settings.functionSettings.translationSettings.apiConfig.apiUri": "API 地址",
 	"settings.functionSettings.translationSettings.apiConfig.apiUri.tip":
-		"请直接指向翻译接口，如：https://api-free.deepl.com/v2/translate",
+		"请输入完整的 API 地址，如：http://localhost:11434/api/chat",
 	"settings.functionSettings.translationSettings.apiConfig.apiKey": "API Key",
 	"settings.functionSettings.translationSettings.apiConfig.apiKey.tip":
 		"注意该配置在本地明文保存（也不会上传到云端）",
+	"settings.functionSettings.translationSettings.apiConfig.apiKey.ollama.tip":
+		"Ollama 本地部署不需要 API Key，可留空",
 	"settings.functionSettings.translationSettings.apiConfig.apiUri.required":
 		"请输入 API 地址",
 	"settings.functionSettings.translationSettings.apiConfig.add":
@@ -588,6 +612,12 @@ export const settings = {
 	"settings.systemSettings.coreSettings.hotLoadPageCount.tip":
 		"通过热加载页面，实现固定剪贴板内容到屏幕、视频录制、全屏画布等功能的快速加载，但同时提高了内存的占用",
 	"settings.functionSettings.ocrSettings": "文本识别",
+	"settings.functionSettings.ocrSettings.textVisionModel":
+		"文本 OCR 视觉理解模型",
+	"settings.functionSettings.ocrSettings.textVisionModel.tip":
+		"选择用于纯文本提取的額外视觉理解模型（请確保在 Chat API Config 中配置了具有 Vision 支持的模型）",
+	"settings.functionSettings.ocrSettings.textVisionModelSystemPrompt":
+		"文本 OCR System 提示词",
 	"settings.functionSettings.ocrSettings.htmlVisionModel": "视觉理解模型",
 	"settings.functionSettings.ocrSettings.htmlVisionModel.tip":
 		"将图片转为 HTML 的视觉理解模型",

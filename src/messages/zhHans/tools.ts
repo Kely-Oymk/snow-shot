@@ -44,6 +44,8 @@ export const tools = {
 	"tools.translation.type.deepseek": "DeepSeek",
 	"tools.translation.type.deepl": "DeepL 翻译",
 	"tools.translation.type.googleWeb": "Google 网页翻译",
+	"tools.translation.type.ollama": "Ollama",
+	"tools.translation.type.openai": "OpenAI 兼容",
 	"tools.translation.domain.general": "通用领域",
 	"tools.translation.domain.computers": "计算机领域",
 	"tools.translation.domain.medicine": "医学领域",

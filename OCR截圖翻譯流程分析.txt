@@ -1,0 +1,307 @@
+截圖翻譯完整流程 — 從觸發到展示
+
+整體架構概覽
+
+用戶觸發 → 截圖選區 → OCR 文字識別(Rust/PaddleOCR) → 翻譯(AI/DeepL API)
+  → 譯文對齊到原文位置 → 雙層渲染(背景模糊層 + iframe 文字層)
+
+
+========================================
+第一步：用戶觸發截圖翻譯
+========================================
+
+用戶有三種方式觸發：
+
+1. 全局快捷鍵 — globalShortcut/index.tsx 映射 AppFunction.ScreenshotOcrTranslate 到 executeScreenshot(ScreenshotType.OcrTranslate)
+2. 系統托盤菜單 — trayIconLoader.tsx 同理
+3. 截圖工具欄按鈕 — 用戶先截圖再點翻譯按鈕
+
+executeScreenshot 會發射 Tauri 事件 "execute-screenshot"，攜帶 ScreenshotType.OcrTranslate（值為 "ocr-translate"），觸發截圖窗口打開。
+
+
+========================================
+第二步：截圖選區完成 → 進入 OCR 狀態
+========================================
+
+用戶框選區域後，DrawToolbar.onEnableChange 根據 ScreenshotType 映射到對應的 DrawState：
+
+  ScreenshotType        DrawState                   值
+  OcrDetect             DrawState.OcrDetect         108
+  OcrTranslate          DrawState.OcrTranslate      108001
+
+然後調用 onToolClick(DrawState.OcrTranslate)，該函數檢查 PLUGIN_ID_RAPID_OCR 插件是否就緒，然後調用 onOcrDetect()。
+
+
+========================================
+第三步：OCR 文字識別
+========================================
+
+調用鏈：page.tsx onOcrDetect → handleOcrDetect → OcrBlocks.init → OcrResult.init → initDrawCanvas
+
+3.1 獲取截圖 Canvas
+
+handleOcrDetect（draw/actions.ts）從選區圖層獲取 selectRectParams，調用 getCanvas(...) 將選中區域渲染成 HTMLCanvasElement。
+
+3.2 發送圖像到 Rust 後端做 OCR
+
+initDrawCanvas（ocrResult/index.tsx）調用 ocrDetectByCanvas，有兩條路徑：
+
+路徑 A — SharedArrayBuffer（Windows 優先）：
+  1. 創建唯一的 sharedBufferChannelId
+  2. 通過 Tauri 命令 createWebViewSharedBufferChannel 分配共享內存
+  3. 用 canvas.getContext("2d").getImageData() 獲取原始 RGBA 像素數據
+  4. 將像素數據寫入 SharedArrayBuffer，末尾 8 字節寫入寬高（u32）
+  5. 調用 Tauri 命令 ocrDetectWithSharedBuffer — 零拷貝傳輸，性能最優
+
+路徑 B — PNG Blob 回退：
+  1. canvas.toBlob("image/png") 導出 PNG
+  2. 轉成 ArrayBuffer 後調用 Tauri 命令 ocrDetect
+
+3.3 Rust 後端執行 PaddleOCR
+
+src-tauri/src-crates/tauri-commands/ocr/src/lib.rs 中的 ocr_detect_core：
+
+  1. 如果 scale_factor < 1.5，用 Lanczos3 算法將圖片放大到等效 1.5 倍（提高小字識別率）
+  2. RGBA → RGB 轉換（用 rayon 並行處理）
+  3. 調用 PaddleOCR 模型（ONNX Runtime），參數：
+     - padding: 50、box_score_thresh: 0.5、box_thresh: 0.3
+     - unclip_ratio: 1.6、angle_threshold: 0.9
+  4. 返回 OcrDetectResult
+
+3.4 OcrDetectResult 數據結構
+
+  interface OcrDetectResult {
+    text_blocks: Array<{
+      box_points: Array<{x: number, y: number}>;  // 4 個角點：左上、右上、右下、左下
+      text: string;           // 識別出的文字
+      text_score: number;     // 置信度 (0-1)
+    }>;
+    scale_factor: number;     // 圖片縮放因子
+  }
+
+每個 text_block 代表一個文字區塊，box_points 是該文字在截圖中的精確四邊形邊界。
+
+
+========================================
+第四步：OCR 結果首次渲染
+========================================
+
+initDrawCanvas 收到結果後：
+  1. 存儲 ocrResult 狀態
+  2. 調用 updateOcrTextElements(ocrResult.result, false, OcrResultType.Ocr) 渲染文字疊加層
+  3. 觸發 onOcrDetect 回調
+
+
+========================================
+第五步：自動觸發翻譯
+========================================
+
+OcrBlocks.onOcrDetect 回調（ocrBlocks/index.tsx:136-138）：
+
+  } else if (getDrawState() === DrawState.OcrTranslate) {
+      ocrResultActionRef.current?.startTranslate();
+  }
+
+在截圖翻譯模式下，OCR 完成後自動調用 startTranslate()，無需用戶二次操作。
+
+
+========================================
+第六步：翻譯請求
+========================================
+
+6.1 startTranslate
+
+ocrResult/index.tsx 中的 startTranslate：
+  1. 提取所有文字塊的 text 組成數組：["Hello World", "This is a test", ...]
+  2. 設置翻譯加載狀態
+  3. 調用 requestTranslate(textArray, requestId)
+
+6.2 翻譯後端選擇
+
+core/translations/index.tsx 中的 customTranslation 根據用戶配置選擇後端：
+
+  後端              發送方式                    分隔符
+  DeepL             數組直接發送                按數組索引對應
+  Ollama            文字用 "%%\n" 連接發送      結果用 "%%" 切分
+  OpenAI 兼容       文字用 "%%" 連接，流式請求   結果用 "%%" 切分
+  自定義 AI 模型    同 OpenAI 兼容              同上
+
+翻譯 prompt 包含源語言、目標語言、翻譯領域（通用/技術/醫學等），由 getTranslationPrompt 構造。
+
+AI 翻譯用 "%%" 作為分隔符的原因：將多個文字塊合併成一次 API 請求，減少延遲和費用，同時讓 AI 知道要保持段落對應。
+
+
+========================================
+第七步：譯文對齊到原文位置
+========================================
+
+翻譯完成後的 onComplete 回調（ocrResult/index.tsx）：
+
+7.1 核心問題
+
+AI 翻譯可能合併或拆分段落，返回的段數可能少於源文字塊數。但每個文字塊都有精確的 box_points 位置，必須一一對應才能正確覆蓋。
+
+7.2 解決方案：alignTranslatedBySourceProportion
+
+extra.ts 中的對齊算法（當 optimizeAiTranslationLayout 啟用時）：
+
+  1. 計算每個源文字塊的字素（grapheme）長度佔總長度的比例
+  2. 用最大餘數法按比例分配譯文的字素數量到每個槽位
+  3. 順序切分譯文，使每個譯文段的長度與對應源文字塊的長度比例接近
+
+例如：
+  源文字：["Hello"(5字素), "World"(5字素), "!"(1字素)]  → 比例 5:5:1
+  譯文：  "你好世界！" (5字素)
+  分配：  → ["你好"(2), "世界"(2), "！"(1)]
+
+7.3 構造翻譯結果
+
+  translatorOcrResult = {
+    result: {
+      text_blocks: originalBlocks.map((block, i) => ({
+        box_points: block.box_points,  // 保留原始位置不變
+        text: translatedTexts[i],       // 替換為翻譯後的文字
+        text_score: block.text_score,
+      })),
+      scale_factor: originalResult.scale_factor,
+    },
+    ignoreScale: false,
+  }
+
+關鍵：box_points 完全不變，只替換 text。這樣翻譯結果就能精確覆蓋在原文的位置上。
+
+
+========================================
+第八步：翻譯結果渲染 — 雙層架構
+========================================
+
+調用 updateOcrTextElements(translatorOcrResult.result, false, OcrResultType.Translated) 重新渲染。
+
+8.1 updateOcrTextElements 逐塊渲染
+
+對每個 text_block：
+
+a) 坐標計算
+
+  transformScale = 1 / monitorScaleFactor  (適配顯示器 DPI 縮放)
+
+  4 個角點 × transformScale → 螢幕像素坐標
+  centerX/Y = 四角平均值 → 中心點
+  rotationDeg = atan2(右上Y-左上Y, 右上X-左上X) → 旋轉角度（<3° 視為 0）
+  width = 左上到右上的距離
+  height = 左上到左下的距離
+
+b) 創建 3 個 DOM 元素
+
+  元素                       作用
+  textBackgroundElement      半透明背景（alpha(0.42)），提供遮罩效果
+  textWrapElement            flex 容器，居中對齊，承載文字
+  textElement                實際文字內容 div，innerText = block.text
+
+c) 字體大小
+  - 正常模式：fontSize = "12px"，whiteSpace = "nowrap"
+  - ignoreScale 模式（貼圖 OCR）：fontSize = "16px"，whiteSpace = "normal"
+
+d) 縮放適配（17ms setTimeout 後）
+
+  // 測量文字實際渲染尺寸
+  textWidth = textElement.clientWidth;
+  textHeight = textElement.clientHeight;
+
+  // 計算縮放比，使文字剛好填滿 OCR 識別的邊界框
+  scale = Math.min(height / textHeight, width / textWidth);
+  textElement.style.transform = `scale(${scale})`;
+
+  // 計算剩餘空間，均勻分配為字間距
+  leftWidth = width - textWidth * scale;
+  letterSpaceWidth = leftWidth / (textLength + 1) / scale;
+  textElement.style.letterSpacing = `${letterSpaceWidth}px`;
+  textElement.style.textIndent = `${letterSpaceWidth}px`;  // 行首也加間距
+
+原理：先用固定小字號渲染文字，測量實際像素寬高，然後用 CSS transform: scale() 縮放到剛好填滿 OCR 邊界框。剩餘空間用 letter-spacing 均勻分配，讓文字看起來和原圖中的排列一致。
+
+e) 定位和旋轉
+
+  transform = `translate(${centerX - width*0.5}px, ${centerY - height*0.5}px) rotate(${rotationDeg}deg)`;
+
+將文字塊移動到 OCR 識別的中心點，並按原文傾斜角度旋轉。
+
+8.2 雙層渲染原理
+
+所有文字塊的 DOM 拼接成一段 innerHTML，存入 textContainerContent 狀態。然後同一段 HTML 被用在兩個地方，但 CSS 不同：
+
+  ┌─────────────────────────────────────────┐
+  │ 父頁面層 (textContainerElement)          │
+  │  .ocr-result-text-background-element    │
+  │    → opacity: 可見                       │
+  │    → backdrop-filter: blur(2.4px)       │  ← 背景模糊遮罩
+  │  .ocr-result-text-element               │
+  │    → opacity: 0  (隱藏)                  │
+  ├─────────────────────────────────────────┤
+  │ iframe 層 (srcDoc)                      │
+  │  .ocr-result-text-background-element    │
+  │    → opacity: 0  (隱藏)                  │
+  │  .ocr-result-text-element               │
+  │    → opacity: 1  (可見)                  │  ← 可選取的文字
+  └─────────────────────────────────────────┘
+
+為什麼用 iframe？
+  - iframe 內的文字可以被選取、複製（user-select: text）
+  - 背景模糊效果在父頁面層實現，不干擾文字選取
+  - iframe 通過 postMessage 轉發所有滑鼠/鍵盤事件到父窗口，保持交互一致
+
+8.3 iframe srcDoc 構造
+
+getOcrResultIframeSrcDoc（extra.ts）生成完整 HTML：
+  - <body> 包含文字塊 HTML
+  - CSS 反轉 opacity（背景隱藏、文字顯示）
+  - JavaScript 轉發 mousedown、mouseup、mousemove、wheel、keydown、keyup、contextmenu 事件到父窗口
+
+
+========================================
+第九步：用戶切換檢視
+========================================
+
+用戶可以通過 OcrTool 工具欄按鈕在不同結果之間切換：
+
+  OcrResultType          內容
+  Ocr                    原始 OCR 識別文字
+  Translated             翻譯後的文字（同位置覆蓋）
+  VisionModelHtml        AI 視覺模型生成的 HTML（表格等）
+  VisionModelMarkdown    AI 視覺模型生成的 Markdown
+
+switchOcrResult 用已緩存的對應結果重新調用 updateOcrTextElements，無需重新請求。
+
+
+========================================
+流程全景圖
+========================================
+
+1. 用戶按快捷鍵 → executeScreenshot(OcrTranslate)
+2. 截圖窗口打開 → 用戶框選區域
+3. DrawToolbar 識別類型 → DrawState.OcrTranslate → onToolClick
+4. handleOcrDetect → getCanvas 渲染選區為 Canvas
+5. OcrResult.initDrawCanvas:
+   ├─ ocrDetectByCanvas:
+   │   ├─ [Windows] SharedArrayBuffer 零拷貝傳輸
+   │   └─ [其他]    PNG Blob 傳輸
+   │
+   ├─ Rust 後端 PaddleOCR:
+   │   ├─ 圖片放大到 1.5x（如果需要）
+   │   ├─ RGBA → RGB 轉換
+   │   └─ ONNX Runtime 推理 → OcrDetectResult
+   │
+   ├─ updateOcrTextElements → 首次渲染 OCR 結果
+   └─ onOcrDetect 回調
+6. OcrBlocks.onOcrDetect → 檢測到 OcrTranslate → startTranslate()
+7. requestTranslate → customTranslation:
+   ├─ 選擇後端 (DeepL/Ollama/OpenAI/自定義)
+   ├─ 用 "%%" 分隔符合併文字塊
+   └─ 發送翻譯請求
+8. onComplete:
+   ├─ alignTranslatedBySourceProportion (按比例對齊)
+   ├─ 構造 translatorOcrResult (譯文 + 原始 box_points)
+   └─ updateOcrTextElements → 重新渲染翻譯結果
+9. 雙層渲染:
+   ├─ 父頁面：半透明背景 + blur 遮罩（覆蓋原圖文字）
+   └─ iframe：可選取的翻譯文字（精確疊在原文位置上）

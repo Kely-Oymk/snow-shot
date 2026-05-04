@@ -552,12 +552,87 @@ export const FunctionSettingsPage = () => {
 		return [
 			{
 				label: intl.formatMessage({
+					id: "settings.functionSettings.translationSettings.apiConfig.apiType.ollama",
+				}),
+				value: TranslationApiType.Ollama,
+			},
+			{
+				label: intl.formatMessage({
 					id: "settings.functionSettings.translationSettings.apiConfig.apiType.deepL",
 				}),
 				value: TranslationApiType.DeepL,
 			},
+			{
+				label: intl.formatMessage({
+					id: "settings.functionSettings.translationSettings.apiConfig.apiType.openAI",
+				}),
+				value: TranslationApiType.OpenAI,
+			},
 		];
 	}, [intl]);
+
+	// Ollama 模型列表自动加载
+	const [ollamaModelOptions, setOllamaModelOptions] = useState<
+		{ label: string; value: string }[]
+	>([]);
+	const [ollamaModelsLoading, setOllamaModelsLoading] = useState(false);
+	const [ollamaApiUri, setOllamaApiUri] = useState<string>(
+		"http://192.168.88.222:11434",
+	);
+
+	// 监听翻译配置列表的变化，动态更新 Ollama API URI
+	const translationApiConfigListValue = Form.useWatch(
+		"translationApiConfigList",
+		translationForm,
+	);
+
+	useEffect(() => {
+		// 从配置中提取第一个有效的 Ollama API URI
+		if (
+			translationApiConfigListValue &&
+			Array.isArray(translationApiConfigListValue)
+		) {
+			const ollamaConfig = translationApiConfigListValue.find(
+				(config: any) =>
+					config?.api_type === TranslationApiType.Ollama && config?.api_uri,
+			);
+			if (ollamaConfig?.api_uri) {
+				const uri = ollamaConfig.api_uri
+					.replace(/\/api\/chat$/, "")
+					.replace(/\/$/, "");
+				setOllamaApiUri(uri);
+			}
+		}
+	}, [translationApiConfigListValue]);
+
+	// 加载 Ollama 模型列表
+	useEffect(() => {
+		const loadOllamaModels = async () => {
+			setOllamaModelsLoading(true);
+			try {
+				const modelsApiUrl = `${ollamaApiUri}/api/tags`;
+				const response = await fetch(modelsApiUrl);
+				if (!response.ok) {
+					throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+				}
+				const data = await response.json();
+				const models = (data.models ?? []).map((m: { name: string }) => ({
+					label: m.name,
+					value: m.name,
+				}));
+
+				if (models.length > 0) {
+					setOllamaModelOptions(models);
+				}
+			} catch (error) {
+				console.error("Failed to load Ollama models from", ollamaApiUri, error);
+			} finally {
+				setOllamaModelsLoading(false);
+			}
+		};
+
+		loadOllamaModels();
+	}, [ollamaApiUri]);
 
 	const encoderPresetOptions = useMemo(() => {
 		return [
@@ -1432,6 +1507,22 @@ export const FunctionSettingsPage = () => {
 										layout="vertical"
 									/>
 								</Col>
+								<Col span={12}>
+									<ProFormSwitch
+										name="ocrUnifiedFontSize"
+										label={
+											<IconLabel
+												label={
+													<FormattedMessage id="settings.functionSettings.translationSettings.ocrUnifiedFontSize" />
+												}
+												tooltipTitle={
+													<FormattedMessage id="settings.functionSettings.translationSettings.ocrUnifiedFontSize.tip" />
+												}
+											/>
+										}
+										layout="vertical"
+									/>
+								</Col>
 							</Row>
 
 							<Row gutter={token.marginLG}>
@@ -1460,9 +1551,10 @@ export const FunctionSettingsPage = () => {
 											</Flex>
 										)}
 										creatorRecord={() => ({
-											api_uri: "",
+											api_uri: "http://192.168.88.222:11434/api/chat",
 											api_key: "",
-											api_type: TranslationApiType.DeepL,
+											api_model: "",
+											api_type: TranslationApiType.Ollama,
 										})}
 									>
 										<Row gutter={token.marginLG} style={{ width: "100%" }}>
@@ -1518,7 +1610,7 @@ export const FunctionSettingsPage = () => {
 													}
 													rules={[
 														{
-															required: true,
+															required: false,
 															message: intl.formatMessage({
 																id: "settings.functionSettings.translationSettings.apiConfig.apiKey.required",
 															}),
@@ -1548,6 +1640,80 @@ export const FunctionSettingsPage = () => {
 																	}
 																/>
 															</Col>
+														);
+													}
+
+													return null;
+												}}
+											</ProFormDependency>
+
+											<ProFormDependency<{ api_type: TranslationApiType }>
+												name={["api_type"]}
+											>
+												{({ api_type }) => {
+													// Ollama 和 OpenAI 都需要 api_model 字段
+													if (
+														api_type === TranslationApiType.Ollama ||
+														api_type === TranslationApiType.OpenAI
+													) {
+														return (
+															<>
+																<Col span={12}>
+																	<ProFormSelect
+																		name="api_model"
+																		label={
+																			<IconLabel
+																				label={
+																					<FormattedMessage id="settings.functionSettings.translationSettings.apiConfig.apiModel" />
+																				}
+																				tooltipTitle={intl.formatMessage({
+																					id:
+																						api_type ===
+																						TranslationApiType.Ollama
+																							? "settings.functionSettings.translationSettings.apiConfig.apiModel.ollama.tip"
+																							: "settings.functionSettings.translationSettings.apiConfig.apiModel.tip",
+																				})}
+																			/>
+																		}
+																		options={
+																			api_type === TranslationApiType.Ollama
+																				? ollamaModelOptions
+																				: undefined
+																		}
+																		showSearch
+																		placeholder={intl.formatMessage({
+																			id: "settings.functionSettings.translationSettings.apiConfig.apiModel.select.placeholder",
+																		})}
+																		filterOption={(input, option) =>
+																			(option?.label ?? "")
+																				.toLowerCase()
+																				.includes(input.toLowerCase())
+																		}
+																		loading={
+																			ollamaModelsLoading &&
+																			api_type === TranslationApiType.Ollama
+																		}
+																		rules={[
+																			{
+																				required: true,
+																				message: intl.formatMessage({
+																					id: "settings.functionSettings.translationSettings.apiConfig.apiModel.required",
+																				}),
+																			},
+																		]}
+																	/>
+																</Col>
+																{api_type === TranslationApiType.Ollama && (
+																	<Col span={24}>
+																		<Typography.Text
+																			type="secondary"
+																			style={{ fontSize: 12 }}
+																		>
+																			<FormattedMessage id="settings.functionSettings.translationSettings.apiConfig.apiModel.ollama.hint" />
+																		</Typography.Text>
+																	</Col>
+																)}
+															</>
 														);
 													}
 

@@ -1,0 +1,142 @@
+name: Build macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Build target"
+        required: true
+        type: choice
+        options:
+          - both
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+        default: both
+
+jobs:
+  build-mac:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: 
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+        exclude:
+          - target: ${{ inputs.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' }}
+          - target: ${{ inputs.target == 'aarch64-apple-darwin' && 'x86_64-apple-darwin' }}
+        # 如果选了 'both'，上面的 exclude 不生效，两个都会构建
+
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: latest
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install rust target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Setup pnpm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install yarn
+        run: npm install -g yarn
+
+      - name: Clone Excalidraw
+        run: |
+          cd ..
+          git clone https://github.com/mg-chao/excalidraw.git
+          cd excalidraw
+          git checkout custom/master
+        shell: bash
+
+      - name: Cache yarn dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.yarn/cache
+            ~/.cache/yarn
+          key: ${{ runner.os }}-yarn-${{ hashFiles('**/yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
+      - name: Install Excalidraw dependencies
+        run: |
+          cd ../excalidraw
+          yarn install --frozen-lockfile
+          cd ../snow-shot
+        shell: bash
+
+      - name: Create .env file
+        run: echo "PUBLIC_ONLINE_STATUS=true" > .env
+        shell: bash
+
+      - name: Install app dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Excalidraw
+        run: pnpm update:excalidraw
+
+      - name: Download and setup onnxruntime
+        run: |
+          curl -L -o onnxruntime.tgz "https://github.com/supertone-inc/onnxruntime-build/releases/download/v1.22.2/onnxruntime-osx-universal2-static_lib-1.22.2.tgz"
+          mkdir -p onnxruntime-temp
+          tar -xzf onnxruntime.tgz -C onnxruntime-temp
+          libPath=$(find onnxruntime-temp -type d -name "lib" | head -n 1)
+          if [ -n "$libPath" ]; then
+            cp -r "$libPath" src-tauri/lib
+            echo "Successfully copied lib folder to src-tauri"
+          else
+            echo "Error: lib folder not found in extracted files"
+            exit 1
+          fi
+          rm -f onnxruntime.tgz
+          rm -rf onnxruntime-temp
+        shell: bash
+
+      - name: Configure build environment
+        run: |
+          echo "PKG_CONFIG_ALL_STATIC=1" >> $GITHUB_ENV
+          echo "MACOSX_DEPLOYMENT_TARGET=12.3" >> $GITHUB_ENV
+          brew install xz
+          echo "PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/usr/local/lib/pkgconfig" >> $GITHUB_ENV
+        shell: bash
+
+      - name: Build the app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          CI: false
+          PLATFORM: ${{ matrix.platform }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --target ${{ matrix.target }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: snow-shot-${{ matrix.target }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app
+          if-no-files-found: error

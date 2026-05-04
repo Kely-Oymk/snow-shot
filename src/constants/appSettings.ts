@@ -16,6 +16,7 @@ import {
 	KeyDisplayDirection,
 	OcrDetectAfterAction,
 	OcrModel,
+	TranslationApiType,
 	TrayIconClickAction,
 	TrayIconDefaultIcon,
 	VideoMaxSize,
@@ -134,26 +135,53 @@ export const defaultAppSettingsData: AppSettingsData = {
 	[AppSettingsGroup.FunctionChat]: {
 		autoCreateNewSession: true,
 		autoCreateNewSessionOnCloseWindow: true,
-		chatApiConfigList: [],
+		chatApiConfigList: [
+			{
+				api_uri: "http://192.168.88.222:11434/v1",
+				api_key: "sk-xxxx",
+				api_model: "translategemma:4b",
+				model_name: "translategemma:4b (Custom)",
+				support_thinking: false,
+				support_vision: false,
+			},
+			{
+				api_uri: "http://192.168.88.222:9006/v1",
+				api_key: "sk-xxxx",
+				api_model: "PaddleOCR-VL-1.5-0.9B",
+				model_name: "PaddleOCR-VL-1.5-0.9B (Custom OCR)",
+				support_thinking: false,
+				support_vision: true,
+			},
+		],
 	},
 	[AppSettingsGroup.FunctionTranslation]: {
 		optimizeAiTranslationLayout: true,
+		ocrUnifiedFontSize: false,
 		translationSystemPrompt: defaultTranslationPrompt,
-		translationApiConfigList: [],
+		translationApiConfigList: [
+			{
+				api_uri: "http://192.168.88.222:11434/api/chat",
+				api_key: "",
+				api_model: "translategemma:4b",
+				api_type: TranslationApiType.Ollama,
+			},
+		],
 		sourceLanguage: "auto",
-		targetLanguage: "zh-CHS",
+		targetLanguage: "en",
 		translationDomain: TranslationDomain.General,
-		translationType: TranslationType.Youdao,
+		translationType: TranslationApiType.Ollama,
 	},
 	[AppSettingsGroup.FunctionTranslationCache]: {
 		cacheSourceLanguage: "auto",
-		cacheTargetLanguage: "zh-CHS",
+		cacheTargetLanguage: "en",
 		cacheTranslationDomain: TranslationDomain.General,
 		cacheTranslationType: TranslationType.Youdao,
 	},
 	[AppSettingsGroup.FunctionOcr]: {
+		textVisionModel: "PaddleOCR-VL-1.5-0.9B (Custom OCR)",
+		textVisionModelSystemPrompt: `你是一个专业的 OCR 文字识别引擎。请提取图片中的所有文本内容，排版后直接输出纯文本，不需要任何其他的解释或 Markdown 格式包裹。`,
 		htmlVisionModel: "",
-		ocrModel: OcrModel.RapidOcrV4,
+		ocrModel: OcrModel.RapidOcrV5,
 		htmlVisionModelSystemPrompt: `You are a professional image-to-HTML conversion engine. Your sole objective is to accurately convert images into clean, semantic HTML code.
 
 ## Conversion Rules (must follow)

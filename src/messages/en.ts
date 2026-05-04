@@ -187,6 +187,9 @@ export const en = {
 	"tools.translation.domain": "Translation Domain",
 	"tools.translation.type.youdao": "Youdao Translate",
 	"tools.translation.type.deepseek": "DeepSeek",
+	"tools.translation.type.deepl": "DeepL",
+	"tools.translation.type.ollama": "Ollama",
+	"tools.translation.type.openai": "OpenAI Compatible",
 	"tools.translation.domain.general": "General",
 	"tools.translation.domain.computers": "Computers",
 	"tools.translation.domain.medicine": "Medicine",
@@ -247,4 +250,13 @@ export const en = {
 		"Horizontal",
 	"settings.functionSettings.videoRecordSettings.keyDisplayDirection.vertical":
 		"Vertical",
+	"settings.functionSettings.ocrSettings.textVisionModel":
+		"Text OCR Vision Model",
+	"settings.functionSettings.ocrSettings.textVisionModel.tip":
+		"Select a vision-enabled model for plain text OCR (ensure the model is configured with Vision support in Chat API Config)",
+	"settings.functionSettings.ocrSettings.textVisionModelSystemPrompt":
+		"Text OCR System Prompt",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.ollama.hint":
+		"Hint: After entering the API address, the app will automatically load the list of available models from the Ollama server",
+	"plugin.translate.functionDescription": "Translation",
 };

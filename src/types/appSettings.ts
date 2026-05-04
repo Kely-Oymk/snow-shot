@@ -70,12 +70,15 @@ export type ChatApiConfig = {
 
 export enum TranslationApiType {
 	DeepL = "translation_api_deepl",
+	Ollama = "translation_api_ollama",
+	OpenAI = "translation_api_openai",
 }
 
 export type TranslationApiConfig = {
 	api_type: TranslationApiType;
 	api_uri: string;
 	api_key: string;
+	api_model?: string;
 	deepl_prefer_quality_optimized?: boolean;
 };
 
@@ -379,6 +382,10 @@ export type AppSettingsData = {
 	[AppSettingsGroup.FunctionOcr]: {
 		/** 文本识别模型 */
 		ocrModel: OcrModel;
+		/** 纯文本 OCR 视觉理解模型 */
+		textVisionModel: string;
+		/** 纯文本 OCR 的 System 提示词 */
+		textVisionModelSystemPrompt: string;
 		/** 将图片转为 HTML 的视觉理解模型 */
 		htmlVisionModel: string;
 		/** 图片转为 HTML 的 System 提示词 */
@@ -389,6 +396,8 @@ export type AppSettingsData = {
 	[AppSettingsGroup.FunctionTranslation]: {
 		/** 优化 AI 翻译的排版 */
 		optimizeAiTranslationLayout: boolean;
+		/** OCR 翻译统一字号模式 */
+		ocrUnifiedFontSize: boolean;
 		translationSystemPrompt: string;
 		translationApiConfigList: TranslationApiConfig[];
 		sourceLanguage: string;

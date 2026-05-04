@@ -16,7 +16,7 @@ snow-shot-app-shared = { workspace = true }
 snow-shot-global-state = { workspace = true }
 
 [target.'cfg(any(target_os = "macos"))'.dependencies]
-scap = { workspace = true }
+# scap = { workspace = true }  # Commented out due to dependency' conflicts with xcap
 
 [target.'cfg(any(target_os = "windows"))'.dependencies]
 snow-shot-webview = { workspace = true }

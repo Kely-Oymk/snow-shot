@@ -1,18 +1,6 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# Dist
-node_modules
-dist/
-
-# Profile
-.rspack-profile-*/
-
-# IDE
-.idea
-
-# dependencies
-/node_modules
-/.pnp
+# Dependencies
+node_modules/
+.pnp
 .pnp.*
 .yarn/*
 !.yarn/patches
@@ -20,27 +8,58 @@ dist/
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
-/.next/
+# Build output
+dist/
+/build
 /out/
 
-# production
-/build
+# Rsbuild
+.rspack-profile-*/
 
-# misc
+# Tauri
+src-tauri/target/
+src-tauri/gen/schemas
+src-tauri/lib/
+src-tauri/ffmpeg/*
+src-tauri/test_output
+src-tauri/captuers
+src-tauri/Microsoft.WebView2*
+src-tauri/src-crates/*/target
+src-tauri/src-crates/tauri-commands/*/target
+
+# TypeScript
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# TanStack Router
+.tanstack
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# OS
 .DS_Store
-*.pem
+Thumbs.db
 
-# debug
+# Env files
+.env*
+
+# Debug logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
-.tanstack
-tsconfig.tsbuildinfo
 
-# env files (can opt-in for committing if needed)
-.env*
+# Testing
+/coverage
+
+# Claude Code
+.claude/
+
+# Keys
+*.pem
+*.key
+*.key.pub

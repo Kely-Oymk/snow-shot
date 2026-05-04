@@ -38,9 +38,10 @@ tauri-build = { version = "^2", features = [] }
 serde = { version = "^1.0", features = ["derive"] }
 serde_json = "^1.0"
 # xcap = { path = "D:/my-workspace/xcap" }
-xcap = { git = "https://github.com/mg-chao/xcap", branch = "custom/master" }
 # xcap = { git = "https://github.com/mg-chao/xcap", branch = "custom/master" }
-# device_query = "4.0.1"
+# xcap = { git = "https://github.com/mg-chao/xcap", branch = "custom/master" }
+xcap = { git = "https://github.com/mg-chao/xcap", branch = "custom/master" }
+ort = { version = "2.0.0-rc.10", default-features = false }
 device_query = { git = "https://github.com/mg-chao/device_query", branch = "custom/master" }
 log = "^0.4"
 image = { version = "^0.25", features = ["png", "webp"] }
@@ -53,7 +54,8 @@ rayon = "^1.10"
 regex = "^1.11"
 zune-jpegxl = "^0.4"
 zune-core = "0.4"
-scap = { git = "https://github.com/mg-chao/scap", branch = "20250712_custom" }
+# scap = { git = "https://github.com/mg-chao/scap", branch = "20250712_custom" }
+# scap = "0.1.0-beta.1"  # Only for macOS video recording, conflicts with xcap
 objc2 = "0.6.1"
 objc2-app-kit = { version = "0.3.1" }
 objc2-foundation = { version = "0.3.1" }
@@ -188,3 +190,6 @@ strip = true
 [features]
 dhat-heap = []   # if you are doing heap profiling
 dhat-ad-hoc = [] # if you are doing ad hoc profiling
+
+[patch.crates-io]
+ort = { git = "https://github.com/pykeio/ort", tag = "v2.0.0-rc.10" }

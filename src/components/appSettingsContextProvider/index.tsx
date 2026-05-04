@@ -772,6 +772,16 @@ const AppSettingsContextProviderCore: React.FC<{
 							? newSettings.ocrModel
 							: (prevSettings?.ocrModel ??
 								defaultAppSettingsData[group].ocrModel),
+					textVisionModel:
+						typeof newSettings?.textVisionModel === "string"
+							? newSettings.textVisionModel
+							: (prevSettings?.textVisionModel ??
+								defaultAppSettingsData[group].textVisionModel),
+					textVisionModelSystemPrompt:
+						typeof newSettings?.textVisionModelSystemPrompt === "string"
+							? newSettings.textVisionModelSystemPrompt
+							: (prevSettings?.textVisionModelSystemPrompt ??
+								defaultAppSettingsData[group].textVisionModelSystemPrompt),
 					htmlVisionModel:
 						typeof newSettings?.htmlVisionModel === "string"
 							? newSettings.htmlVisionModel
@@ -864,12 +874,18 @@ const AppSettingsContextProviderCore: React.FC<{
 							? newSettings.optimizeAiTranslationLayout
 							: (prevSettings?.optimizeAiTranslationLayout ??
 								defaultAppSettingsData[group].optimizeAiTranslationLayout),
+					ocrUnifiedFontSize:
+						typeof newSettings?.ocrUnifiedFontSize === "boolean"
+							? newSettings.ocrUnifiedFontSize
+							: (prevSettings?.ocrUnifiedFontSize ??
+								defaultAppSettingsData[group].ocrUnifiedFontSize),
 					translationApiConfigList: Array.isArray(
 						newSettings?.translationApiConfigList,
 					)
 						? newSettings.translationApiConfigList.map((item) => ({
 								api_uri: `${item.api_uri ?? ""}`,
 								api_key: `${item.api_key ?? ""}`,
+								api_model: `${item.api_model ?? ""}`,
 								api_type: item.api_type,
 								deepl_prefer_quality_optimized:
 									typeof item.deepl_prefer_quality_optimized === "boolean"

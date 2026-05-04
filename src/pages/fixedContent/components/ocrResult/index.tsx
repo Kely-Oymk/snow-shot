@@ -619,16 +619,7 @@ export const OcrResult: React.FC<{
 					wholeBlock as OcrDetectResult["text_blocks"][0],
 				);
 
-				// 計算統一字號
-				const lineCount = lineTexts.length;
-				const lineHeightRatio = 1.2;
-				const paddingV = 0;
-				const availableHeight = containerHeight;
-				const maxFontByHeight =
-					lineCount > 0
-						? Math.floor(availableHeight / (lineCount * lineHeightRatio))
-						: 16;
-				const fontSize = Math.max(12, Math.min(maxFontByHeight, 28));
+				const lineHeightRatio = 1.3;
 
 				// 背景遮罩
 				const bgElement = document.createElement("div");
@@ -654,23 +645,51 @@ export const OcrResult: React.FC<{
 				textWrapElement.style.overflow = "hidden";
 				textWrapElement.style.zIndex = "1";
 
+				const lineElements: HTMLDivElement[] = [];
 				for (const lineText of lineTexts) {
 					const lineElement = document.createElement("div");
 					lineElement.innerText = lineText;
 					lineElement.className = "ocr-result-text-element";
-					lineElement.style.fontSize = `${fontSize}px`;
 					lineElement.style.lineHeight = `${lineHeightRatio}`;
 					lineElement.style.color = fg;
-					lineElement.style.whiteSpace = "nowrap";
-					lineElement.style.overflow = "hidden";
-					lineElement.style.textOverflow = "ellipsis";
+					lineElement.style.whiteSpace = "normal";
+					lineElement.style.wordBreak = "break-all";
 					lineElement.style.cursor = "text";
 					lineElement.setAttribute("onmousedown", "event.stopPropagation();");
 					textWrapElement.appendChild(lineElement);
+					lineElements.push(lineElement);
 				}
 
 				textContainerElement.appendChild(bgElement);
 				textContainerElement.appendChild(textWrapElement);
+
+				// 二分法找到能完整顯示所有內容的最大字號
+				await new Promise<void>((resolve) => {
+					setTimeout(() => {
+						let lo = 8;
+						let hi = 40;
+						let bestSize = lo;
+
+						while (lo <= hi) {
+							const mid = Math.floor((lo + hi) / 2);
+							for (const el of lineElements) {
+								el.style.fontSize = `${mid}px`;
+							}
+							const totalHeight = textWrapElement.scrollHeight;
+							if (totalHeight <= containerHeight) {
+								bestSize = mid;
+								lo = mid + 1;
+							} else {
+								hi = mid - 1;
+							}
+						}
+
+						for (const el of lineElements) {
+							el.style.fontSize = `${bestSize}px`;
+						}
+						resolve();
+					}, 17);
+				});
 			} else {
 				// --- OCR 原文模式 / ignoreScale 模式：逐塊渲染 ---
 				await Promise.all(

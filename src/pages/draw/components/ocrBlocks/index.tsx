@@ -134,6 +134,7 @@ export const OcrBlocks: React.FC<{
 					finishCapture?.();
 				}
 			} else if (getDrawState() === DrawState.OcrTranslate) {
+				// 截图翻译模式：OCR 检测完成后直接翻译
 				ocrResultActionRef.current?.startTranslate();
 			}
 		},

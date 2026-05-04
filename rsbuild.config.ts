@@ -12,6 +12,7 @@ export default defineConfig({
 	},
 	output: {
 		cleanDistPath: true,
+		publicPath: ".",
 	},
 	performance: {
 		chunkSplit: {
