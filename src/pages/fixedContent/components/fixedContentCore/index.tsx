@@ -66,7 +66,7 @@ import {
 	DrawEventPublisher,
 } from "@/pages/draw/extra";
 import type { ImageSharedBufferData } from "@/pages/draw/tools";
-import { type AppSettingsData, AppSettingsGroup } from "@/types/appSettings";
+import { type AppSettingsData, AppSettingsGroup, OcrModel } from "@/types/appSettings";
 import {
 	CommonKeyEventKey,
 	type CommonKeyEventValue,
@@ -213,6 +213,7 @@ const FixedContentCoreInner: React.FC<{
 		undefined,
 	);
 	const [enableTrayIcon, setEnableTrayIcon] = useState(false);
+	const translationConfigKeyRef = useRef<string>("");
 	useStateSubscriber(
 		AppSettingsPublisher,
 		useCallback((settings: AppSettingsData) => {
@@ -224,6 +225,13 @@ const FixedContentCoreInner: React.FC<{
 			setEnableTrayIcon(
 				settings[AppSettingsGroup.CommonTrayIcon].enableTrayIcon,
 			);
+
+			const tc = settings[AppSettingsGroup.FunctionTranslation];
+			const key = `${tc.translationType}|${tc.translationDomain}|${tc.sourceLanguage}|${tc.targetLanguage}`;
+			if (translationConfigKeyRef.current && translationConfigKeyRef.current !== key) {
+				setTranslatorOcrResult(undefined);
+			}
+			translationConfigKeyRef.current = key;
 		}, []),
 	);
 
@@ -796,7 +804,9 @@ const FixedContentCoreInner: React.FC<{
 
 			if (
 				!(
-					isReady?.(PLUGIN_ID_RAPID_OCR) &&
+					(isReady?.(PLUGIN_ID_RAPID_OCR) ||
+						getAppSettings()[AppSettingsGroup.FunctionOcr].ocrModel ===
+							OcrModel.PaddleOcrVL) &&
 					getAppSettings()[AppSettingsGroup.FunctionFixedContent].autoOcr
 				) &&
 				!params.allOcrResult
@@ -859,7 +869,9 @@ const FixedContentCoreInner: React.FC<{
 					setEnableSelectText(true);
 					ocrResultActionRef.current.setEnable(true);
 				} else if (
-					isReady?.(PLUGIN_ID_RAPID_OCR) &&
+					(isReady?.(PLUGIN_ID_RAPID_OCR) ||
+						getAppSettings()[AppSettingsGroup.FunctionOcr].ocrModel ===
+							OcrModel.PaddleOcrVL) &&
 					getAppSettings()[AppSettingsGroup.FunctionFixedContent].autoOcr
 				) {
 					ocrResultActionRef.current?.init({
@@ -1884,6 +1896,8 @@ const FixedContentCoreInner: React.FC<{
 						]
 					: []),
 				isReadyStatus(PLUGIN_ID_RAPID_OCR) ||
+				getAppSettings()[AppSettingsGroup.FunctionOcr].ocrModel ===
+					OcrModel.PaddleOcrVL ||
 				getSelectTextMode(fixedContentType) !== "ocr"
 					? {
 							id: `${appWindow.label}-ocrTool`,

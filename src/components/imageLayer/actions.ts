@@ -73,7 +73,7 @@ export const initCanvasAction = async (
 	appOptions: Partial<ApplicationOptions>,
 	transfer: Transferable[] | undefined,
 ): Promise<OffscreenCanvas | HTMLCanvasElement | undefined> => {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		if (renderWorker) {
 			const handleMessage = (event: MessageEvent<RenderResult>) => {
 				const { type, payload } = event.data;
@@ -97,9 +97,7 @@ export const initCanvasAction = async (
 				renderWorker.postMessage(InitData);
 			}
 		} else {
-			renderInitCanvasAction(canvasAppRef, appOptions).then((canvas) => {
-				resolve(canvas);
-			});
+			renderInitCanvasAction(canvasAppRef, appOptions).then(resolve).catch(reject);
 		}
 	});
 };

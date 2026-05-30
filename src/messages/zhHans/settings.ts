@@ -450,6 +450,14 @@ export const settings = {
 		"统一字号模式",
 	"settings.functionSettings.translationSettings.ocrUnifiedFontSize.tip":
 		"开启后，OCR 翻译结果将使用统一的基础字号显示，避免因检测框大小不同导致字号跳跃。文字过长时允许小幅缩放（0.8~1.2 倍）",
+	"settings.functionSettings.translationSettings.translationDisplayMode":
+		"翻译展示模式",
+	"settings.functionSettings.translationSettings.translationDisplayMode.tip":
+		"Flow 模式：全区域覆盖背景，翻译文字逐行排列。原位替换模式：保留原始截图背景，仅替换对应位置的文字",
+	"settings.functionSettings.translationSettings.translationDisplayMode.flow":
+		"Flow 模式",
+	"settings.functionSettings.translationSettings.translationDisplayMode.inPlace":
+		"原位替换",
 	"settings.functionSettings.translationSettings.apiConfig": "API 配置",
 	"settings.functionSettings.translationSettings.apiConfig.apiType": "翻译服务",
 	"settings.functionSettings.translationSettings.apiConfig.apiType.deepL":
@@ -458,12 +466,20 @@ export const settings = {
 		"Ollama",
 	"settings.functionSettings.translationSettings.apiConfig.apiType.openAI":
 		"OpenAI 兼容",
+	"settings.functionSettings.translationSettings.apiConfig.apiType.translategemma":
+		"TranslateGemma",
+	"settings.functionSettings.translationSettings.apiConfig.apiType.tencent_hy":
+		"腾讯混元 Hy-MT2",
 	"settings.functionSettings.translationSettings.apiConfig.apiModel":
 		"模型名称",
 	"settings.functionSettings.translationSettings.apiConfig.apiModel.tip":
 		"输入要使用的模型名称，如：gemma:4b",
 	"settings.functionSettings.translationSettings.apiConfig.apiModel.ollama.tip":
 		"输入 Ollama 模型名称，如：translategemma:4b",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.translategemma.tip":
+		"输入 TranslateGemma 模型名称，如：google/translategemma-4b-it",
+	"settings.functionSettings.translationSettings.apiConfig.apiModel.tencent_hy.tip":
+		"输入腾讯混元 Hy-MT2 模型名称，如：tencent/Hy-MT2-7B",
 	"settings.functionSettings.translationSettings.apiConfig.apiModel.ollama.hint":
 		"提示：输入 API 地址后，应用会自动从 Ollama 服务器加载可用模型列表",
 	"settings.functionSettings.translationSettings.apiConfig.apiModel.required":
@@ -535,6 +551,10 @@ export const settings = {
 		"Rapid OCR V4",
 	"settings.systemSettings.screenshotSettings.ocrModel.rapidOcrV5":
 		"Rapid OCR V5",
+	"settings.systemSettings.screenshotSettings.ocrModel.paddleOcrVL":
+		"Paddle OCR VL (远程)",
+	"settings.functionSettings.ocrSettings.paddleOcrSection":
+		"PaddleOCR VL 配置",
 	"settings.systemSettings.screenshotSettings.ocrHotStart": "文本识别热启动",
 	"settings.systemSettings.screenshotSettings.ocrHotStart.tip":
 		"预加载文本识别模型，提高文本识别的识别速度，但会提高内存占用",

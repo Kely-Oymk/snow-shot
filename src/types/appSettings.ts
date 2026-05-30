@@ -72,6 +72,13 @@ export enum TranslationApiType {
 	DeepL = "translation_api_deepl",
 	Ollama = "translation_api_ollama",
 	OpenAI = "translation_api_openai",
+	TranslateGemma = "translation_api_translategemma",
+	TencentHy = "translation_api_tencent_hy",
+}
+
+export enum TranslationDisplayMode {
+	Flow = "flow",
+	InPlace = "inPlace",
 }
 
 export type TranslationApiConfig = {
@@ -203,6 +210,7 @@ export enum ColorPickerShowMode {
 export enum OcrModel {
 	RapidOcrV4 = "RapidOcrV4",
 	RapidOcrV5 = "RapidOcrV5",
+	PaddleOcrVL = "PaddleOcrVL",
 }
 
 export enum KeyDisplayDirection {
@@ -313,6 +321,8 @@ export type AppSettingsData = {
 	};
 	[AppSettingsGroup.Cache]: {
 		menuCollapsed: boolean;
+		/** 翻譯配置重置版本号，每次加 1 自動將 FunctionTranslation 重置為新預設 */
+		translationConfigResetVersion: number;
 		chatModel: string;
 		chatModelEnableThinking: boolean;
 		colorPickerColorFormatIndex: number;
@@ -404,6 +414,7 @@ export type AppSettingsData = {
 		targetLanguage: string;
 		translationDomain: TranslationDomain;
 		translationType: TranslationType | string;
+		translationDisplayMode: TranslationDisplayMode;
 	};
 	[AppSettingsGroup.FunctionTranslationCache]: {
 		cacheSourceLanguage: string;

@@ -63,3 +63,14 @@ yarn-error.log*
 *.pem
 *.key
 *.key.pub
+
+# Scratch / debug files
+fix7.py
+test_image_b64.txt
+__pycache__/
+*.pyc
+
+# Database / Local storage
+*.db
+*.sqlite
+*.sqlite3

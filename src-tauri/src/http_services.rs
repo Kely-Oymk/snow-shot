@@ -1,7 +1,42 @@
 use snow_shot_app_utils::{
     get_request_bool_header, get_request_optional_string_header, get_request_string_header,
 };
+use std::collections::HashMap;
 use tauri::command;
+use tauri_plugin_http::reqwest;
+
+/// Generic HTTP POST command that returns full response body as string.
+/// Bypasses Tauri's tauriFetch ReadableStream issue.
+#[command]
+pub async fn http_post(
+    url: String,
+    headers: HashMap<String, String>,
+    body: String,
+    accept_invalid_certs: Option<bool>,
+) -> Result<HashMap<String, String>, String> {
+    let mut builder = reqwest::ClientBuilder::new()
+        .timeout(std::time::Duration::from_secs(60));
+
+    if accept_invalid_certs.unwrap_or(false) {
+        builder = builder.danger_accept_invalid_certs(true);
+    }
+
+    let client = builder.build().map_err(|e| e.to_string())?;
+
+    let mut request_builder = client.post(url.as_str()).body(body);
+    for (key, value) in &headers {
+        request_builder = request_builder.header(key, value);
+    }
+
+    let response = request_builder.send().await.map_err(|e| e.to_string())?;
+    let status = response.status().as_u16();
+    let body_text = response.text().await.map_err(|e| e.to_string())?;
+
+    let mut result = HashMap::new();
+    result.insert("status".to_string(), status.to_string());
+    result.insert("body".to_string(), body_text);
+    Ok(result)
+}
 
 #[command]
 pub async fn upload_to_s3(request: tauri::ipc::Request<'_>) -> Result<String, String> {

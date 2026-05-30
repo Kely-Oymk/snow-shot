@@ -55,6 +55,7 @@ import {
 	type AppSettingsData,
 	AppSettingsGroup,
 	CanHiddenToolSet,
+	OcrModel,
 } from "@/types/appSettings";
 import { DrawToolbarKeyEventKey } from "@/types/components/drawToolbar";
 import { DrawState } from "@/types/draw";
@@ -196,6 +197,7 @@ const DrawToolbarCore: React.FC<DrawToolbarProps> = ({
 		AppSettingsPublisher,
 		useCallback(
 			(settings: AppSettingsData) => {
+				ocrModelRef.current = settings[AppSettingsGroup.FunctionOcr].ocrModel;
 				setShortcutCanleTip(
 					settings[AppSettingsGroup.FunctionScreenshot].shortcutCanleTip,
 				);
@@ -232,6 +234,7 @@ const DrawToolbarCore: React.FC<DrawToolbarProps> = ({
 		),
 	);
 	const draggingRef = useRef(false);
+	const ocrModelRef = useRef<AppSettingsData[AppSettingsGroup.FunctionOcr]["ocrModel"]>(undefined);
 
 	const updateEnableKeyEvent = useCallback(() => {
 		setEnableKeyEvent(enableRef.current && !draggingRef.current);
@@ -481,7 +484,8 @@ const DrawToolbarCore: React.FC<DrawToolbarProps> = ({
 					break;
 				case DrawState.OcrDetect:
 				case DrawState.OcrTranslate:
-					if (isReady?.(PLUGIN_ID_RAPID_OCR)) {
+					const usePaddleOcr = ocrModelRef.current === OcrModel.PaddleOcrVL;
+					if (isReady?.(PLUGIN_ID_RAPID_OCR) || usePaddleOcr) {
 						onOcrDetect();
 					}
 					break;
@@ -682,6 +686,13 @@ const DrawToolbarCore: React.FC<DrawToolbarProps> = ({
 	}, [onToolClick, setEnable]);
 
 	const disableNormalScreenshotTool = enableScrollScreenshot;
+
+	const isOcrAvailable =
+		isReadyStatus?.(PLUGIN_ID_RAPID_OCR) ||
+		ocrModelRef.current === OcrModel.PaddleOcrVL;
+	const isOcrTranslateAvailable =
+		isReadyStatus?.(PLUGIN_ID_RAPID_OCR) &&
+		isReadyStatus?.(PLUGIN_ID_TRANSLATE);
 
 	useStateSubscriber(
 		DrawEventPublisher,
@@ -922,14 +933,14 @@ const DrawToolbarCore: React.FC<DrawToolbarProps> = ({
 							<ToolButton
 								hidden={
 									customToolbarToolHiddenMap?.[DrawState.OcrDetect] ||
-									!isReadyStatus?.(PLUGIN_ID_RAPID_OCR)
+									!isOcrAvailable
 								}
 								componentKey={DrawToolbarKeyEventKey.OcrDetectTool}
 								icon={<OcrDetectIcon style={{ fontSize: "0.88em" }} />}
 								drawState={DrawState.OcrDetect}
 								disable={
 									disableNormalScreenshotTool ||
-									!isReadyStatus?.(PLUGIN_ID_RAPID_OCR)
+									!isOcrAvailable
 								}
 								onClick={() => {
 									onToolClick(DrawState.OcrDetect);
@@ -940,20 +951,14 @@ const DrawToolbarCore: React.FC<DrawToolbarProps> = ({
 							<ToolButton
 								hidden={
 									customToolbarToolHiddenMap?.[DrawState.OcrTranslate] ||
-									!(
-										isReadyStatus?.(PLUGIN_ID_RAPID_OCR) &&
-										isReadyStatus?.(PLUGIN_ID_TRANSLATE)
-									)
+									!isOcrTranslateAvailable
 								}
 								componentKey={DrawToolbarKeyEventKey.OcrTranslateTool}
 								icon={<OcrTranslateIcon style={{ fontSize: "1em" }} />}
 								drawState={DrawState.OcrTranslate}
 								disable={
 									disableNormalScreenshotTool ||
-									!(
-										isReadyStatus?.(PLUGIN_ID_RAPID_OCR) &&
-										isReadyStatus?.(PLUGIN_ID_TRANSLATE)
-									)
+									!isOcrTranslateAvailable
 								}
 								onClick={() => {
 									onToolClick(DrawState.OcrTranslate);

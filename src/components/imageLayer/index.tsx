@@ -243,9 +243,15 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
 	const [hasInitRendererWorker, setHasInitRendererWorker] = useState(false);
 
 	useEffect(() => {
-		const worker = supportOffscreenCanvas()
-			? new Worker(new URL("./workers/renderWorker.ts", import.meta.url))
-			: undefined;
+		let worker: Worker | undefined;
+		try {
+			worker = supportOffscreenCanvas()
+				? new Worker(new URL("./workers/renderWorker.ts", import.meta.url))
+				: undefined;
+		} catch {
+			// Dev 模式下 Worker 創建可能失敗（CSP、HMR 等），fallback 到主線程
+			worker = undefined;
+		}
 		setRendererWorker(worker);
 		setHasInitRendererWorker(true);
 		return () => {
@@ -285,11 +291,14 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
 	/** 初始化画布 */
 	const initCanvas = useCallback<ImageLayerActionType["initCanvas"]>(
 		async (antialias: boolean) => {
+			appWarn("[ImageLayer] initCanvas start", { disabled, hasInitRendererWorker });
 			if (disabled) {
+				appWarn("[ImageLayer] initCanvas early return: disabled");
 				return;
 			}
 
 			if (!hasInitRendererWorker) {
+				appWarn("[ImageLayer] initCanvas early return: hasInitRendererWorker=false");
 				return;
 			}
 
@@ -303,7 +312,10 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
 				layerContainerElementRef.current.appendChild(canvas);
 			}
 
-			offscreenCanvasRef.current = supportOffscreenCanvas()
+			// Dev 模式不 transfer OffscreenCanvas，避免 Worker 無回應時掛起
+			const shouldTransfer =
+				process.env.NODE_ENV === "production" && supportOffscreenCanvas();
+			offscreenCanvasRef.current = shouldTransfer
 				? canvas.transferControlToOffscreen()
 				: undefined;
 
@@ -322,14 +334,26 @@ export const ImageLayer: React.FC<ImageLayerProps> = ({
 				antialias,
 			};
 
-			await initCanvasAction(
-				rendererWorker,
-				canvasAppRef,
-				initOptions,
-				offscreenCanvasRef.current ? [offscreenCanvasRef.current] : undefined,
-			);
+			appWarn("[ImageLayer] initCanvasAction start", {
+				hasWorker: !!rendererWorker,
+				shouldTransfer,
+				hasOffscreenCanvas: !!offscreenCanvasRef.current,
+			});
 
-			await onInitCanvasReady?.();
+			try {
+				await initCanvasAction(
+					// Dev 模式不傳 Worker，直接主線程渲染
+					shouldTransfer ? rendererWorker : undefined,
+					canvasAppRef,
+					initOptions,
+					offscreenCanvasRef.current ? [offscreenCanvasRef.current] : undefined,
+				);
+				appWarn("[ImageLayer] initCanvasAction completed");
+			} finally {
+				appWarn("[ImageLayer] calling onInitCanvasReady");
+				await onInitCanvasReady?.();
+				appWarn("[ImageLayer] onInitCanvasReady returned");
+			}
 		},
 		[rendererWorker, onInitCanvasReady, disabled, hasInitRendererWorker],
 	);

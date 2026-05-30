@@ -1,7 +1,13 @@
 "use client";
 
-import { CopyOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import {
+	CopyOutlined,
+	DeleteOutlined,
+	PaperClipOutlined,
+	PlusOutlined,
+} from "@ant-design/icons";
+import {
+	Attachments,
 	Bubble,
 	Conversations,
 	Sender,
@@ -11,6 +17,7 @@ import {
 	Welcome,
 	XRequest,
 } from "@ant-design/x";
+import type { AttachmentsRef } from "@ant-design/x/es/attachments";
 import type { BubbleDataType as AntdBubbleDataType } from "@ant-design/x/es/bubble/BubbleList";
 import type { Conversation } from "@ant-design/x/es/conversations";
 import type { SenderRef } from "@ant-design/x/es/sender";
@@ -21,11 +28,15 @@ import {
 	Button,
 	Card,
 	Drawer,
+	type GetProp,
+	Image,
 	Select,
 	type SelectProps,
 	Space,
 	Spin,
 	Typography,
+	type UploadFile,
+	type UploadProps,
 	theme,
 } from "antd";
 import dayjs from "dayjs";
@@ -52,7 +63,6 @@ import {
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import urlJoin from "url-join";
 import { EventListenerContext } from "@/components/eventListener";
 import { HotkeysMenu } from "@/components/hotkeysMenu";
 import { BotIcon, SidebarIcon, ThinkingIcon } from "@/components/icons";
@@ -93,11 +103,21 @@ import { WorkflowList } from "./components/workflowList";
 import type {
 	ChatMessage,
 	ChatMessageFlowConfig,
+	MultimodalContentPart,
 	SendQueueMessage,
 } from "./types";
 
 type BubbleDataType = AntdBubbleDataType & {
 	flow_config?: ChatMessageFlowConfig;
+};
+
+const readFileAsDataUrl = (file: File): Promise<string> => {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(reader.result as string);
+		reader.onerror = reject;
+		reader.readAsDataURL(file);
+	});
 };
 
 const getMessageContent = (
@@ -112,6 +132,13 @@ const getMessageContent = (
 
 	if (typeof message.content === "string") {
 		return message.content;
+	}
+
+	if (Array.isArray(message.content)) {
+		return message.content
+			.filter((part): part is Extract<MultimodalContentPart, { type: "text" }> => part.type === "text")
+			.map((part) => part.text)
+			.join("\n");
 	}
 
 	if (
@@ -132,6 +159,16 @@ const getMessageContent = (
 	}
 
 	return "";
+};
+
+const getMessageImages = (msg: ChatMessage | BubbleDataType): string[] => {
+	const message = msg as ChatMessage;
+	if (!message.content || !Array.isArray(message.content)) {
+		return [];
+	}
+	return message.content
+		.filter((part): part is Extract<MultimodalContentPart, { type: "image_url" }> => part.type === "image_url")
+		.map((part) => part.image_url.url);
 };
 
 const CodeCard: React.FC<{
@@ -375,7 +412,7 @@ const Chat = () => {
 	}, [setSupportedModelsLoading, supportedModelsLoadingRef]);
 
 	useEffect(() => {
-		setSupportedModels([
+		const allModels = [
 			...customModelConfigList.map((item) => {
 				return {
 					model: `${CUSTOM_MODEL_PREFIX}${item.api_model}`,
@@ -393,8 +430,20 @@ const Chat = () => {
 					support_vision: item.support_vision,
 				};
 			}),
-		]);
-	}, [onlineModelConfigList, setSupportedModels, customModelConfigList]);
+		];
+		setSupportedModels(allModels);
+
+		if (
+			allModels.length > 0 &&
+			(!selectedModelRef.current ||
+				!allModels.some((m) => m.model === selectedModelRef.current))
+		) {
+			setSelectedModel(allModels[0].model);
+			updateAppSettings(AppSettingsGroup.Cache, {
+				chatModel: allModels[0].model,
+			});
+		}
+	}, [onlineModelConfigList, setSupportedModels, customModelConfigList, selectedModelRef, setSelectedModel, updateAppSettings]);
 
 	const abortController = useRef<AbortController>(null);
 
@@ -411,30 +460,18 @@ const Chat = () => {
 
 	const [inputValue, setInputValue] = useState("");
 	const senderRef = useRef<SenderRef>(null);
+	const attachmentsRef = useRef<AttachmentsRef>(null);
+	const [attachedFiles, setAttachedFiles] = useState<UploadFile[]>([]);
 
-	const getCustomModelRequest = useCallback(
+	const getCustomModelConfig = useCallback(
 		(model: string) => {
 			if (!model.startsWith(CUSTOM_MODEL_PREFIX)) {
 				return undefined;
 			}
 
-			const customConfig = supportedModelsRef.current.find(
+			return supportedModelsRef.current.find(
 				(item) => item.model === model,
 			)?.customConfig;
-
-			if (!customConfig) {
-				return undefined;
-			}
-
-			const baseURL = urlJoin(customConfig.api_uri, "chat/completions");
-			return {
-				request: XRequest({
-					baseURL,
-					dangerouslyApiKey: `Bearer ${customConfig.api_key}`,
-					fetch: appFetch,
-				}),
-				config: customConfig,
-			};
 		},
 		[supportedModelsRef],
 	);
@@ -492,6 +529,20 @@ const Chat = () => {
 					}
 
 					newInputMessages.forEach((item) => {
+						if (Array.isArray(item.content)) {
+							item.content = item.content.map((part) => {
+								if (part.type === "text") {
+									let text = part.text;
+									variables.forEach((value, key) => {
+										text = text.replace(new RegExp(key, "g"), value);
+									});
+									return { ...part, text };
+								}
+								return part;
+							});
+							return;
+						}
+
 						let content = getMessageContent(item, true);
 
 						variables.forEach((value, key) => {
@@ -509,21 +560,134 @@ const Chat = () => {
 						}
 					});
 
-					const customModelRequest = getCustomModelRequest(
+					const customConfig = getCustomModelConfig(
 						selectedModelRef.current,
 					);
 
-					return (customModelRequest?.request ?? modelRequest).create(
+					if (customConfig) {
+						const apiBase = customConfig.api_uri.replace(/\/v1\/?$/, "").replace(/\/$/, "");
+						const fetchUrl = `${apiBase}/api/chat`;
+						const shouldThink = enableThinkingRef.current && customConfig.support_thinking;
+						const mappedMessages = newInputMessages?.map((item) => {
+							if (Array.isArray(item.content)) {
+								const textParts = item.content
+									.filter((p): p is Extract<MultimodalContentPart, { type: "text" }> => p.type === "text")
+									.map((p) => p.text)
+									.join("\n");
+								const imageParts = item.content
+									.filter((p): p is Extract<MultimodalContentPart, { type: "image_url" }> => p.type === "image_url")
+									.map((p) => {
+										const url = p.image_url.url;
+										const base64Match = url.match(/^data:[^;]+;base64,(.+)$/);
+										return base64Match ? base64Match[1] : url;
+									});
+								return {
+									role: item.role ?? "",
+									content: textParts,
+									...(imageParts.length > 0 ? { images: imageParts } : {}),
+								};
+							}
+							return {
+								role: item.role ?? "",
+								content: getMessageContent(item, true),
+							};
+						}) ?? [];
+						const requestBody = {
+							model: selectedModelRef.current
+								.substring(CUSTOM_MODEL_PREFIX.length)
+								.replace("_thinking", ""),
+							messages: mappedMessages,
+							stream: true,
+							think: shouldThink,
+							options: {
+								temperature:
+									getAppSettings()[AppSettingsGroup.SystemChat].temperature,
+								num_predict:
+									getAppSettings()[AppSettingsGroup.SystemChat].maxTokens,
+							},
+						};
+
+						const abortCtrl = new AbortController();
+						callbacks.onStream?.(abortCtrl);
+
+						(async () => {
+							try {
+								const response = await fetch(fetchUrl, {
+									method: "POST",
+									headers: {
+										"Content-Type": "application/json",
+										...(customConfig.api_key
+											? { Authorization: `Bearer ${customConfig.api_key}` }
+											: {}),
+									},
+									body: JSON.stringify(requestBody),
+									signal: abortCtrl.signal,
+								});
+
+								if (!response.ok) {
+									const errData = await response.text();
+									callbacks.onError?.(
+										new Error(`HTTP ${response.status}: ${errData}`),
+									);
+									return;
+								}
+
+								const reader = response.body?.getReader();
+								if (!reader) {
+									callbacks.onError?.(new Error("No response body"));
+									return;
+								}
+
+								const decoder = new TextDecoder();
+								let buffer = "";
+
+								while (true) {
+									const { value, done } = await reader.read();
+									if (done) break;
+
+									buffer += decoder.decode(value, { stream: true });
+
+									const lines = buffer.split("\n");
+									buffer = lines.pop() ?? "";
+
+									for (const line of lines) {
+										const trimmed = line.trim();
+										if (!trimmed) continue;
+										try {
+											const parsed = JSON.parse(trimmed);
+											if (parsed.done && !parsed.message?.content && !parsed.message?.thinking) continue;
+											callbacks.onUpdate?.({ data: trimmed });
+										} catch {
+											// skip malformed JSON
+										}
+									}
+								}
+
+								callbacks.onSuccess?.([]);
+							} catch (error) {
+								if (error instanceof Error && error.name === "AbortError") {
+									callbacks.onError?.(error);
+								} else {
+									callbacks.onError?.(
+										error instanceof Error
+											? error
+											: new Error(String(error)),
+									);
+								}
+							}
+						})();
+						return;
+					}
+
+					return modelRequest.create(
 						{
 							messages: newInputMessages?.map((item) => ({
 								role: item.role ?? "",
-								content: getMessageContent(item, true),
+								content: Array.isArray(item.content)
+									? item.content
+									: getMessageContent(item, true),
 							})),
-							model: customModelRequest
-								? selectedModelRef.current
-										.substring(CUSTOM_MODEL_PREFIX.length)
-										.replace("_thinking", "")
-								: selectedModelRef.current,
+							model: selectedModelRef.current,
 							temperature:
 								getAppSettings()[AppSettingsGroup.SystemChat].temperature,
 							max_tokens:
@@ -535,9 +699,6 @@ const Chat = () => {
 							thinking_budget:
 								getAppSettings()[AppSettingsGroup.SystemChat]
 									.thinkingBudgetTokens,
-							reasoning: customModelRequest?.config?.support_thinking
-								? { effort: "medium" }
-								: undefined,
 							stream: true,
 						},
 						callbacks,
@@ -546,7 +707,7 @@ const Chat = () => {
 			};
 		}, [
 			getAppSettings,
-			getCustomModelRequest,
+			getCustomModelConfig,
 			selectedModelRef,
 			intl,
 			message,
@@ -623,7 +784,9 @@ const Chat = () => {
 			}
 
 			const messageContent = (
-				originMessage?.content
+				originMessage?.content &&
+				typeof originMessage.content === "object" &&
+				!Array.isArray(originMessage.content)
 					? {
 							...originMessage.content,
 						}
@@ -632,36 +795,38 @@ const Chat = () => {
 							content: "",
 							response_error: false,
 						}
-			) as ChatMessage["content"];
-			if (typeof messageContent === "string") {
-				throw new Error("messageContent is string");
-			}
+			);
 
 			try {
 				if (chunk?.data && !chunk?.data.includes("DONE")) {
 					const message = JSON.parse(chunk?.data);
 
-					if (
+					if ("message" in message && message.message && !("choices" in message)) {
+						if (message.message.thinking && enableThinkingRef.current) {
+							messageContent.reasoning_content += message.message.thinking;
+						}
+						if (message.message.content) {
+							messageContent.content += message.message.content;
+						}
+					} else if (
 						"type" in message &&
 						message.type === "content_block_delta" &&
 						"delta" in message
 					) {
-						// Claude 格式的响应
 						if (message.delta.type === "text_delta") {
 							messageContent.content += message.delta.text ?? "";
-						} else if (message.delta.type === "thinking_delta") {
+						} else if (message.delta.type === "thinking_delta" && enableThinkingRef.current) {
 							messageContent.reasoning_content += message.delta.thinking ?? "";
 						}
 					} else {
-						// OpenAI 格式的响应
 						const choiceDelta = message?.choices?.[0]?.delta;
 						if (choiceDelta) {
-							if (choiceDelta?.reasoning_content) {
+							if ((choiceDelta?.reasoning_content || choiceDelta?.reasoning) && enableThinkingRef.current) {
 								messageContent.reasoning_content =
 									messageContent.reasoning_content +
-									choiceDelta?.reasoning_content;
-							} else {
-								messageContent.content += choiceDelta?.content ?? "";
+									(choiceDelta?.reasoning_content ?? choiceDelta?.reasoning);
+							} else if (choiceDelta?.content) {
+								messageContent.content += choiceDelta.content;
 							}
 						}
 					}
@@ -860,6 +1025,19 @@ const Chat = () => {
 							true,
 							false,
 						);
+						const model = supportedModelsRef.current.find((m) => m.model === val);
+						if (model) {
+							const thinkingVal = !!model.thinking;
+							updateAppSettings(
+								AppSettingsGroup.Cache,
+								{ chatModelEnableThinking: thinkingVal },
+								true,
+								true,
+								false,
+								true,
+								false,
+							);
+						}
 					}}
 					styles={{ popup: { root: { minWidth: 200 } } }}
 					loading={supportedModelsLoading}
@@ -878,15 +1056,35 @@ const Chat = () => {
 					}
 					className="chatHeaderThinkingButton"
 					onClick={() => {
+						const newVal = !enableThinkingRef.current;
 						updateAppSettings(
 							AppSettingsGroup.Cache,
-							{ chatModelEnableThinking: !enableThinkingRef.current },
+							{ chatModelEnableThinking: newVal },
 							true,
 							true,
 							false,
 							true,
 							false,
 						);
+						const configList = getAppSettings()[AppSettingsGroup.FunctionChat].chatApiConfigList;
+						const currentModel = selectedModelRef.current;
+						if (currentModel?.startsWith(CUSTOM_MODEL_PREFIX)) {
+							const apiModel = currentModel.substring(CUSTOM_MODEL_PREFIX.length);
+							const updatedList = configList.map((item) =>
+								item.api_model === apiModel || item.api_model === apiModel.replace("_thinking", "")
+									? { ...item, support_thinking: newVal }
+									: item,
+							);
+							updateAppSettings(
+								AppSettingsGroup.FunctionChat,
+								{ chatApiConfigList: updatedList },
+								true,
+								true,
+								false,
+								true,
+								false,
+							);
+						}
 					}}
 					title={intl.formatMessage({ id: "tools.chat.thinking" })}
 				/>
@@ -938,6 +1136,7 @@ const Chat = () => {
 			}
 
 			const content = getMessageContent(i.message);
+			const images = getMessageImages(i.message);
 
 			return {
 				role: i.message.role,
@@ -955,7 +1154,27 @@ const Chat = () => {
 									/>
 								);
 							}
-						: undefined,
+						: images.length > 0
+							? () => {
+									return (
+										<div>
+											<div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: content ? 8 : 0 }}>
+												<Image.PreviewGroup>
+													{images.map((src, idx) => (
+														<Image
+															key={idx}
+															src={src}
+															alt=""
+															style={{ maxWidth: 200, maxHeight: 200, borderRadius: 8, objectFit: "cover", cursor: "pointer" }}
+														/>
+													))}
+												</Image.PreviewGroup>
+											</div>
+											{content && <span>{content}</span>}
+										</div>
+									);
+								}
+							: undefined,
 				avatar: i.message.role === "assistant" ? botAvatar : undefined,
 				// typing: i.status === 'loading' ? { step: 2, interval: 50 } : false,
 			};
@@ -1136,7 +1355,12 @@ const Chat = () => {
 	const senderLoading = loading || sendQueueMessages.length > 0;
 
 	const handleUserSubmit = useCallback(
-		(val: string, flowConfig?: ChatMessageFlowConfig) => {
+		(val: string | MultimodalContentPart[], flowConfig?: ChatMessageFlowConfig) => {
+			const displayText = typeof val === "string" ? val : val
+				.filter((p): p is Extract<MultimodalContentPart, { type: "text" }> => p.type === "text")
+				.map((p) => p.text)
+				.join("\n");
+
 			onRequest({
 				stream: true,
 				message: {
@@ -1156,7 +1380,7 @@ const Chat = () => {
 							? i
 							: {
 									...i,
-									label: val?.replace(/\s+/g, " ").trim().slice(0, 20),
+									label: displayText?.replace(/\s+/g, " ").trim().slice(0, 20),
 									isDefaultSession: false,
 								},
 					),
@@ -1178,7 +1402,24 @@ const Chat = () => {
 				await createNewSession();
 			}
 
-			handleUserSubmit(value, flowConfig);
+			const currentFiles = attachedFiles;
+			if (currentFiles.length > 0) {
+				const parts: MultimodalContentPart[] = [];
+				for (const file of currentFiles) {
+					if (file.originFileObj) {
+						const dataUrl = await readFileAsDataUrl(file.originFileObj);
+						parts.push({ type: "image_url", image_url: { url: dataUrl } });
+					}
+				}
+				if (value.trim()) {
+					parts.push({ type: "text", text: value });
+				}
+				handleUserSubmit(parts, flowConfig);
+				setAttachedFiles([]);
+			} else {
+				handleUserSubmit(value, flowConfig);
+			}
+
 			setInputValue("");
 			autoScrollRef.current = true;
 			newestMessage.current = undefined;
@@ -1190,6 +1431,7 @@ const Chat = () => {
 			selectedModelRef,
 			message,
 			intl,
+			attachedFiles,
 		],
 	);
 
@@ -1310,6 +1552,65 @@ const Chat = () => {
 						}}
 						onCancel={abortChat}
 						placeholder={intl.formatMessage({ id: "tools.chat.placeholder" })}
+						onPasteFile={(file) => {
+							if (file.type.startsWith("image/")) {
+								const newFile: UploadFile = {
+									uid: `${Date.now()}-paste`,
+									name: file.name || "pasted-image.png",
+									status: "done" as const,
+									originFileObj: file as GetProp<UploadProps, "fileList">[number]["originFileObj"],
+									thumbUrl: URL.createObjectURL(file),
+								};
+								setAttachedFiles((prev) => [...prev, newFile]);
+							}
+						}}
+						header={
+							attachedFiles.length > 0 ? (
+								<Sender.Header
+									closable
+									open={attachedFiles.length > 0}
+									onOpenChange={(open) => {
+										if (!open) setAttachedFiles([]);
+									}}
+									title={`${attachedFiles.length} image(s)`}
+								>
+									<Attachments
+										ref={attachmentsRef}
+										items={attachedFiles}
+										onChange={({ fileList }) => setAttachedFiles(fileList)}
+										overflow="scrollX"
+										accept="image/*"
+										beforeUpload={() => false}
+									/>
+								</Sender.Header>
+							) : undefined
+						}
+						prefix={
+							<Button
+								type="text"
+								icon={<PaperClipOutlined />}
+								onClick={() => {
+									const input = document.createElement("input");
+									input.type = "file";
+									input.accept = "image/*";
+									input.multiple = true;
+									input.onchange = (e) => {
+										const files = (e.target as HTMLInputElement).files;
+										if (files) {
+											const newFiles: UploadFile[] = Array.from(files).map((file, idx) => ({
+												uid: `${Date.now()}-${idx}`,
+												name: file.name,
+												status: "done" as const,
+												originFileObj: file as GetProp<UploadProps, "fileList">[number]["originFileObj"],
+												thumbUrl: URL.createObjectURL(file),
+											}));
+											setAttachedFiles((prev) => [...prev, ...newFiles]);
+										}
+									};
+									input.click();
+								}}
+							/>
+						}
 						onKeyDown={(e) => {
 							if (
 								e.key === "Enter" &&

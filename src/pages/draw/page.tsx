@@ -1079,6 +1079,7 @@ const DrawPageCore: React.FC<{
 			!drawLayerActionRef.current ||
 			!ocrBlocksActionRef.current
 		) {
+			message.error(intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }));
 			return;
 		}
 
@@ -1090,7 +1091,7 @@ const DrawPageCore: React.FC<{
 			ocrBlocksActionRef.current,
 			true,
 		);
-	}, []);
+	}, [message, intl]);
 
 	const onCopyToClipboard = useCallback(async () => {
 		const enableAutoSave =
@@ -1282,7 +1283,6 @@ const DrawPageCore: React.FC<{
 	>(undefined);
 
 	useEffect(() => {
-		// 监听截图命令
 		const listenerId = addListener("execute-screenshot", (args) => {
 			const payload = (
 				args as {
@@ -1309,6 +1309,22 @@ const DrawPageCore: React.FC<{
 			}
 
 			if (drawPageStateRef.current === DrawPageState.Init) {
+				// 窗口仍在初始化中，轮询等待初始化完成后直接执行截图
+				appError("[DrawPage][Init] draw page is initializing, waiting...");
+				if (releaseExecuteScreenshotTimerRef.current?.timer) {
+					clearInterval(releaseExecuteScreenshotTimerRef.current.timer);
+				}
+				releaseExecuteScreenshotTimerRef.current = {
+					timer: setInterval(() => {
+						if (drawPageStateRef.current === DrawPageState.Active) {
+							clearInterval(releaseExecuteScreenshotTimerRef.current!.timer);
+							releaseExecuteScreenshotTimerRef.current = undefined;
+							appError("[DrawPage][Init] draw page became active, executing screenshot");
+							excuteScreenshot(payload.type, payload);
+						}
+					}, 128),
+					type: payload.type,
+				};
 				return;
 			} else if (drawPageStateRef.current === DrawPageState.Release) {
 				// 这时候可能窗口还在加载中，每隔一段时间触发下截图
@@ -1552,6 +1568,7 @@ const DrawPageCore: React.FC<{
 	);
 
 	const onInitCanvasReady = useCallback(async () => {
+		appError("[DrawPage] onInitCanvasReady called, transitioning to Active");
 		drawPageStateRef.current = DrawPageState.Active;
 		await releaseDrawPage();
 	}, []);

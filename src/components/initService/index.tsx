@@ -15,7 +15,7 @@ import {
 } from "@/constants/pluginService";
 import { usePluginServiceContext } from "@/contexts/pluginServiceContext";
 import { useAppSettingsLoad } from "@/hooks/useAppSettingsLoad";
-import { type AppSettingsData, AppSettingsGroup } from "@/types/appSettings";
+import { type AppSettingsData, AppSettingsGroup, OcrModel } from "@/types/appSettings";
 import { CaptureHistory } from "@/utils/captureHistory";
 import { appWarn } from "@/utils/log";
 
@@ -51,6 +51,10 @@ export const InitService = () => {
 			return;
 		}
 
+		// PaddleOCR VL 使用視覺模型 API，不需要初始化本地 RapidOCR
+		const isPaddleOcrVL =
+			appSettings[AppSettingsGroup.FunctionOcr].ocrModel ===
+			OcrModel.PaddleOcrVL;
 		if (
 			(!hasInitOcr.current ||
 				(prevAppSettings &&
@@ -62,16 +66,20 @@ export const InitService = () => {
 							.ocrModelWriteToMemory !==
 							prevAppSettings[AppSettingsGroup.SystemScreenshot]
 								.ocrModelWriteToMemory))) &&
-			isReadyStatus(PLUGIN_ID_RAPID_OCR)
+			isReadyStatus(PLUGIN_ID_RAPID_OCR) &&
+			!isPaddleOcrVL
 		) {
 			hasInitOcr.current = true;
 
 			if (pluginConfigRef.current) {
 				ocrInit(
-					await pluginConfigRef.current.getPluginDirPath(PLUGIN_ID_RAPID_OCR),
+					await pluginConfigRef.current.getPluginDirPath(
+						PLUGIN_ID_RAPID_OCR
+					),
 					appSettings[AppSettingsGroup.FunctionOcr].ocrModel,
 					appSettings[AppSettingsGroup.SystemScreenshot].ocrHotStart,
-					appSettings[AppSettingsGroup.SystemScreenshot].ocrModelWriteToMemory,
+					appSettings[AppSettingsGroup.SystemScreenshot]
+						.ocrModelWriteToMemory,
 				);
 			} else {
 				appWarn("[InitService] pluginConfigRef.current is not set");

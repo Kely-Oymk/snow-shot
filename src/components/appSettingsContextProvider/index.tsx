@@ -331,6 +331,11 @@ const AppSettingsContextProviderCore: React.FC<{
 						typeof newSettings?.menuCollapsed === "boolean"
 							? newSettings.menuCollapsed
 							: (prevSettings?.menuCollapsed ?? false),
+					translationConfigResetVersion:
+						typeof newSettings?.translationConfigResetVersion === "number"
+							? newSettings.translationConfigResetVersion
+							: (prevSettings?.translationConfigResetVersion ??
+								defaultAppSettingsData[group].translationConfigResetVersion),
 					chatModel:
 						typeof newSettings?.chatModel === "string"
 							? newSettings.chatModel
@@ -915,6 +920,11 @@ const AppSettingsContextProviderCore: React.FC<{
 							? newSettings.translationType
 							: (prevSettings?.translationType ??
 								defaultAppSettingsData[group].translationType),
+					translationDisplayMode:
+						typeof newSettings?.translationDisplayMode === "string"
+							? newSettings.translationDisplayMode
+							: (prevSettings?.translationDisplayMode ??
+								defaultAppSettingsData[group].translationDisplayMode),
 				};
 			} else if (group === AppSettingsGroup.FunctionScreenshot) {
 				newSettings = newSettings as AppSettingsData[typeof group];
@@ -1473,6 +1483,43 @@ const AppSettingsContextProviderCore: React.FC<{
 				) as any;
 			}),
 		);
+
+		// 检查翻译配置是否需要自动更新
+		// 每次需要强制更新翻译配置时，将此值 +1
+		const TRANSLATION_RESET_VERSION = 2;
+		if (
+			settings[AppSettingsGroup.Cache].translationConfigResetVersion <
+			TRANSLATION_RESET_VERSION
+		) {
+			appWarn(
+				`[reloadAppSettings] Translation config version outdated, resetting to v${TRANSLATION_RESET_VERSION}`,
+			);
+			// 重置翻译配置为默认值
+			updateAppSettings(
+				AppSettingsGroup.FunctionTranslation,
+				defaultAppSettingsData[AppSettingsGroup.FunctionTranslation],
+				false,
+				true,
+				true,
+				true,
+				true,
+				// biome-ignore lint/suspicious/noExplicitAny: any is used to avoid type errors
+			) as any;
+			// 更新版本号
+			updateAppSettings(
+				AppSettingsGroup.Cache,
+				{
+					...settings[AppSettingsGroup.Cache],
+					translationConfigResetVersion: TRANSLATION_RESET_VERSION,
+				},
+				false,
+				true,
+				true,
+				true,
+				true,
+				// biome-ignore lint/suspicious/noExplicitAny: any is used to avoid type errors
+			) as any;
+		}
 
 		if (isEqual(appSettingsRef.current, settings)) {
 			setAppSettings(settings);

@@ -6,6 +6,10 @@ export type SendQueueMessage = {
 	flow_config?: ChatMessageFlowConfig;
 };
 
+export type MultimodalContentPart =
+	| { type: "text"; text: string }
+	| { type: "image_url"; image_url: { url: string } };
+
 export type ChatMessage = {
 	content:
 		| {
@@ -13,7 +17,8 @@ export type ChatMessage = {
 				content: string;
 				response_error: boolean;
 		  }
-		| string;
+		| string
+		| MultimodalContentPart[];
 	role: "user" | "assistant";
 	flow_config?: ChatMessageFlowConfig;
 };

@@ -707,11 +707,20 @@ export const FunctionSettingsPage = () => {
 				}),
 				value: OcrModel.RapidOcrV5,
 			},
+			{
+				label: intl.formatMessage({
+					id: "settings.systemSettings.screenshotSettings.ocrModel.paddleOcrVL",
+				}),
+				value: OcrModel.PaddleOcrVL,
+			},
 		];
 	}, [intl]);
 
 	const { getVisionModelList } = useVisionModelList();
 	const [htmlVisionModelOptions, setHtmlVisionModelOptions] = useState<
+		SelectProps["options"]
+	>([]);
+	const [textVisionModelOptions, setTextVisionModelOptions] = useState<
 		SelectProps["options"]
 	>([]);
 	useEffect(() => {
@@ -760,6 +769,30 @@ export const FunctionSettingsPage = () => {
 			].filter(Boolean) as SelectProps["options"];
 
 			setHtmlVisionModelOptions(htmlVisionModelOptions);
+
+			// Text OCR vision model options (for PaddleOCR VL)
+			const textVisionModelOpts = [
+				customVisionModelList.length > 0
+					? {
+							label: <FormattedMessage id="tools.chat.custom" />,
+							options: customVisionModelList.map((model) => ({
+								label: model.config.model_name,
+								value: model.config.model_name,
+							})),
+						}
+					: undefined,
+				officialVisionModelList.length > 0
+					? {
+							label: <FormattedMessage id="tools.chat.official" />,
+							options: officialVisionModelList.map((model) => ({
+								label: model.config.model_name,
+								value: model.config.model_name,
+							})),
+						}
+					: undefined,
+			].filter(Boolean) as SelectProps["options"];
+
+			setTextVisionModelOptions(textVisionModelOpts);
 		});
 	}, [getVisionModelList, intl]);
 
@@ -1340,76 +1373,79 @@ export const FunctionSettingsPage = () => {
 				</ProForm>
 			</Spin>
 
-			{isReadyStatus?.(PLUGIN_ID_RAPID_OCR) && (
-				<>
-					<Divider />
+			<>
+				<Divider />
 
-					<GroupTitle
-						id="ocrSettings"
-						extra={
-							<ResetSettingsButton
-								title={
-									<FormattedMessage id="settings.functionSettings.ocrSettings" />
-								}
-								appSettingsGroup={AppSettingsGroup.FunctionOcr}
-							/>
-						}
+				<GroupTitle
+					id="ocrSettings"
+					extra={
+						<ResetSettingsButton
+							title={
+								<FormattedMessage id="settings.functionSettings.ocrSettings" />
+							}
+							appSettingsGroup={AppSettingsGroup.FunctionOcr}
+						/>
+					}
+				>
+					<FormattedMessage id="settings.functionSettings.ocrSettings" />
+				</GroupTitle>
+
+				<Spin spinning={appSettingsLoading}>
+					<ProForm
+						form={functionOcrForm}
+						onValuesChange={(_, values) => {
+							updateAppSettings(
+								AppSettingsGroup.FunctionOcr,
+								values,
+								true,
+								true,
+								true,
+								true,
+								false,
+							);
+						}}
+						submitter={false}
+						layout="vertical"
 					>
-						<FormattedMessage id="settings.functionSettings.ocrSettings" />
-					</GroupTitle>
+						<Row gutter={token.marginLG}>
+							<Col span={12}>
+								<ProFormSelect
+									label={
+										<IconLabel
+											label={
+												<FormattedMessage id="settings.systemSettings.screenshotSettings.ocrModel" />
+											}
+										/>
+									}
+									name="ocrModel"
+									options={ocrModelOptions}
+								/>
+							</Col>
 
-					<Spin spinning={appSettingsLoading}>
-						<ProForm
-							form={functionOcrForm}
-							onValuesChange={(_, values) => {
-								updateAppSettings(
-									AppSettingsGroup.FunctionOcr,
-									values,
-									true,
-									true,
-									true,
-									true,
-									false,
-								);
-							}}
-							submitter={false}
-							layout="vertical"
-						>
-							<Row gutter={token.marginLG}>
+							{isReadyStatus?.(PLUGIN_ID_RAPID_OCR) && (
 								<Col span={12}>
 									<ProFormSelect
+										name="htmlVisionModel"
 										label={
 											<IconLabel
 												label={
-													<FormattedMessage id="settings.systemSettings.screenshotSettings.ocrModel" />
+													<FormattedMessage id="settings.functionSettings.ocrSettings.htmlVisionModel" />
+												}
+												tooltipTitle={
+													<FormattedMessage id="settings.functionSettings.ocrSettings.htmlVisionModel.tip" />
 												}
 											/>
 										}
-										name="ocrModel"
-										options={ocrModelOptions}
+										layout="vertical"
+										options={htmlVisionModelOptions}
+										allowClear={false}
 									/>
 								</Col>
+							)}
 
-								{isReadyStatus?.(PLUGIN_ID_AI_CHAT) && (
-									<>
-										<Col span={12}>
-											<ProFormSelect
-												name="htmlVisionModel"
-												label={
-													<IconLabel
-														label={
-															<FormattedMessage id="settings.functionSettings.ocrSettings.htmlVisionModel" />
-														}
-														tooltipTitle={
-															<FormattedMessage id="settings.functionSettings.ocrSettings.htmlVisionModel.tip" />
-														}
-													/>
-												}
-												layout="vertical"
-												options={htmlVisionModelOptions}
-												allowClear={false}
-											/>
-										</Col>
+							{isReadyStatus?.(PLUGIN_ID_AI_CHAT) && (
+								<>
+									{isReadyStatus?.(PLUGIN_ID_RAPID_OCR) && (
 										<Col span={24}>
 											<ProFormTextArea
 												name="htmlVisionModelSystemPrompt"
@@ -1428,31 +1464,74 @@ export const FunctionSettingsPage = () => {
 												}}
 											/>
 										</Col>
-										<Col span={24}>
-											<ProFormTextArea
-												name="markdownVisionModelSystemPrompt"
-												label={
-													<IconLabel
-														label={
-															<FormattedMessage id="settings.functionSettings.ocrSettings.markdownVisionModelSystemPrompt" />
-														}
-													/>
-												}
-												fieldProps={{
-													autoSize: {
-														minRows: 1,
-														maxRows: 1,
-													},
-												}}
-											/>
-										</Col>
-									</>
-								)}
-							</Row>
-						</ProForm>
-					</Spin>
-				</>
-			)}
+									)}
+									<Col span={24}>
+										<ProFormTextArea
+											name="markdownVisionModelSystemPrompt"
+											label={
+												<IconLabel
+													label={
+														<FormattedMessage id="settings.functionSettings.ocrSettings.markdownVisionModelSystemPrompt" />
+													}
+												/>
+											}
+											fieldProps={{
+												autoSize: {
+													minRows: 1,
+													maxRows: 1,
+												},
+											}}
+										/>
+									</Col>
+								</>
+							)}
+						</Row>
+
+						{/* PaddleOCR VL 配置：只有當 RapidOCR 插件未就緒且 PaddleOcrVL 可選時顯示 */}
+						<Divider orientation="left" plain>
+							<FormattedMessage id="settings.functionSettings.ocrSettings.paddleOcrSection" />
+						</Divider>
+						<Row gutter={token.marginLG}>
+							<Col span={12}>
+								<ProFormSelect
+									name="textVisionModel"
+									label={
+										<IconLabel
+											label={
+												<FormattedMessage id="settings.functionSettings.ocrSettings.textVisionModel" />
+											}
+											tooltipTitle={
+												<FormattedMessage id="settings.functionSettings.ocrSettings.textVisionModel.tip" />
+											}
+										/>
+									}
+									layout="vertical"
+									options={textVisionModelOptions}
+									allowClear={false}
+								/>
+							</Col>
+							<Col span={12}>
+								<ProFormTextArea
+									name="textVisionModelSystemPrompt"
+									label={
+										<IconLabel
+											label={
+												<FormattedMessage id="settings.functionSettings.ocrSettings.textVisionModelSystemPrompt" />
+											}
+										/>
+									}
+									fieldProps={{
+										autoSize: {
+											minRows: 2,
+											maxRows: 4,
+										},
+									}}
+								/>
+							</Col>
+						</Row>
+					</ProForm>
+				</Spin>
+			</>
 
 			{isReadyStatus?.(PLUGIN_ID_TRANSLATE) && (
 				<>
@@ -1654,11 +1733,14 @@ export const FunctionSettingsPage = () => {
 													// Ollama 和 OpenAI 都需要 api_model 字段
 													if (
 														api_type === TranslationApiType.Ollama ||
-														api_type === TranslationApiType.OpenAI
+														api_type === TranslationApiType.OpenAI ||
+														api_type === TranslationApiType.TranslateGemma ||
+														api_type === TranslationApiType.TencentHy
 													) {
 														return (
 															<>
 																<Col span={12}>
+																{api_type === TranslationApiType.Ollama ? (
 																	<ProFormSelect
 																		name="api_model"
 																		label={
@@ -1702,6 +1784,38 @@ export const FunctionSettingsPage = () => {
 																			},
 																		]}
 																	/>
+																) : (
+																	<ProFormText
+																		name="api_model"
+																		label={
+																			<IconLabel
+																				label={
+																					<FormattedMessage id="settings.functionSettings.translationSettings.apiConfig.apiModel" />
+																				}
+																				tooltipTitle={intl.formatMessage({
+																					id:
+																						api_type === TranslationApiType.TranslateGemma
+																						? "settings.functionSettings.translationSettings.apiConfig.apiModel.translategemma.tip"
+																						: api_type === TranslationApiType.TencentHy
+																						? "settings.functionSettings.translationSettings.apiConfig.apiModel.tencent_hy.tip"
+																						: "settings.functionSettings.translationSettings.apiConfig.apiModel.tip",
+																					})}
+																				/>
+																			}
+																			placeholder={intl.formatMessage({
+																				id: "settings.functionSettings.translationSettings.apiConfig.apiModel.select.placeholder",
+																			})}
+																			rules={[
+																				{
+																					required: true,
+																					message: intl.formatMessage({
+																						id: "settings.functionSettings.translationSettings.apiConfig.apiModel.required",
+																					}),
+																				},
+																			]}
+																		/>
+																)
+																}
 																</Col>
 																{api_type === TranslationApiType.Ollama && (
 																	<Col span={24}>

@@ -161,6 +161,9 @@ importers:
       tauri-plugin-macos-permissions-api:
         specifier: ^2.3.0
         version: 2.3.0
+      tauri-plugin-screenshots-api:
+        specifier: ^2.2.0
+        version: 2.2.0
       turbo-png:
         specifier: 0.1.0
         version: 0.1.0
@@ -4317,6 +4320,9 @@ packages:
 
   tauri-plugin-macos-permissions-api@2.3.0:
     resolution: {integrity: sha512-pZp0jmDySysBqrGueknd1a7Rr4XEO9aXpMv9TNrT2PDHP0MSH20njieOagsFYJ5MCVb8A+wcaK0cIkjUC2dOww==}
+
+  tauri-plugin-screenshots-api@2.2.0:
+    resolution: {integrity: sha512-xNG5yH6kl+Mk/969tFimIxZa6y6eVgarbsEVAJIpERYBlYoNfWCDdI3nW111UOQjWi6zG/RkGjUMLlVy12a3Sg==}
 
   text-extensions@2.4.0:
     resolution: {integrity: sha512-te/NtwBwfiNRLf9Ijqx3T0nlqZiQ2XrrtBvu+cLL8ZRrGkO0NHTug8MYFKyoSrv/sHTaSKfilUkizV6XhxMJ3g==}
@@ -9650,6 +9656,10 @@ snapshots:
       - typescript
 
   tauri-plugin-macos-permissions-api@2.3.0:
+    dependencies:
+      '@tauri-apps/api': 2.9.0
+
+  tauri-plugin-screenshots-api@2.2.0:
     dependencies:
       '@tauri-apps/api': 2.9.0
 

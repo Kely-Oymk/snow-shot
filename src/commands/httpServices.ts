@@ -38,3 +38,21 @@ export const uploadToS3 = async (
 	});
 	return result;
 };
+
+export const httpPost = async (params: {
+	url: string;
+	headers: Record<string, string>;
+	body: string;
+	acceptInvalidCerts?: boolean;
+}): Promise<{ status: number; body: string }> => {
+	const result = await invoke<Record<string, string>>("http_post", {
+		url: params.url,
+		headers: params.headers,
+		body: params.body,
+		acceptInvalidCerts: params.acceptInvalidCerts ?? false,
+	});
+	return {
+		status: Number(result.status),
+		body: result.body,
+	};
+};

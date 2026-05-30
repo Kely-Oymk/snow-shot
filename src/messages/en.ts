@@ -256,6 +256,10 @@ export const en = {
 		"Select a vision-enabled model for plain text OCR (ensure the model is configured with Vision support in Chat API Config)",
 	"settings.functionSettings.ocrSettings.textVisionModelSystemPrompt":
 		"Text OCR System Prompt",
+	"settings.functionSettings.ocrSettings.paddleOcrSection":
+		"PaddleOCR VL Configuration",
+	"settings.systemSettings.screenshotSettings.ocrModel.paddleOcrVL":
+		"Paddle OCR VL (Remote)",
 	"settings.functionSettings.translationSettings.apiConfig.apiModel.ollama.hint":
 		"Hint: After entering the API address, the app will automatically load the list of available models from the Ollama server",
 	"plugin.translate.functionDescription": "Translation",

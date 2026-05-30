@@ -33,7 +33,7 @@ import {
 import { CUSTOM_MODEL_PREFIX, MarkdownContent } from "@/pages/tools/chat/page";
 import { appFetch, getUrl } from "@/services/tools";
 import { getChatModelsWithCache } from "@/services/tools/chat";
-import { AppSettingsGroup, type ChatApiConfig } from "@/types/appSettings";
+import { AppSettingsGroup, OcrModel, type ChatApiConfig } from "@/types/appSettings";
 import type { OcrDetectResult } from "@/types/commands/ocr";
 import type { ElementRect } from "@/types/commands/screenshot";
 import { writeHtmlToClipboard, writeTextToClipboard } from "@/utils/clipboard";
@@ -59,6 +59,7 @@ export type AllOcrResult = {
 	translatedResult: AppOcrResult | undefined;
 	visionModelHtmlResult: AppOcrResult | undefined;
 	visionModelMarkdownResult: AppOcrResult | undefined;
+	visionModelTextResult: AppOcrResult | undefined;
 	currentOcrResultType: OcrResultType | undefined;
 };
 
@@ -215,6 +216,7 @@ export enum OcrResultType {
 	Translated = "translated",
 	VisionModelHtml = "visionModelHtml",
 	VisionModelMarkdown = "visionModelMarkdown",
+	VisionModelText = "visionModelText",
 }
 
 export type VisionModel = {
@@ -514,7 +516,8 @@ export const OcrResult: React.FC<{
 
 			if (
 				ocrResultType === OcrResultType.VisionModelHtml ||
-				ocrResultType === OcrResultType.VisionModelMarkdown
+				ocrResultType === OcrResultType.VisionModelMarkdown ||
+				ocrResultType === OcrResultType.VisionModelText
 			) {
 				setTextContainerContent(ocrResult.text_blocks[0].text);
 				if (containerElementRef.current && enableRef.current) {
@@ -598,7 +601,7 @@ export const OcrResult: React.FC<{
 							Math.min(a.box_points[0].x, a.box_points[3].x) -
 							Math.min(b.box_points[0].x, b.box_points[3].x),
 					);
-					return line.map((b) => b.text).join("");
+					return line.map((b) => b.text);
 				});
 
 				// 取整體背景色
@@ -619,7 +622,7 @@ export const OcrResult: React.FC<{
 					wholeBlock as OcrDetectResult["text_blocks"][0],
 				);
 
-				const lineHeightRatio = 1.3;
+				const lineHeightRatio = 1.15;
 
 				// 背景遮罩
 				const bgElement = document.createElement("div");
@@ -645,17 +648,35 @@ export const OcrResult: React.FC<{
 				textWrapElement.style.overflow = "hidden";
 				textWrapElement.style.zIndex = "1";
 
+				// 根據容器大小動態調整邊距
+				const containerPadding = Math.min(8, Math.max(2, containerWidth * 0.04));
+				const spanPadding = Math.min(2, Math.max(1, containerWidth * 0.01));
+				const spanMargin = Math.min(4, Math.max(1, containerWidth * 0.015));
+				textWrapElement.style.padding = `0 ${containerPadding}px`;
+
 				const lineElements: HTMLDivElement[] = [];
-				for (const lineText of lineTexts) {
+				for (const lineBlocks of lineTexts) {
 					const lineElement = document.createElement("div");
-					lineElement.innerText = lineText;
 					lineElement.className = "ocr-result-text-element";
+					lineElement.style.display = "flex";
+					lineElement.style.flexWrap = "wrap";
+					lineElement.style.alignItems = "baseline";
 					lineElement.style.lineHeight = `${lineHeightRatio}`;
+					lineElement.style.marginBottom = `${Math.min(2, Math.max(1, containerWidth * 0.008))}px`;
 					lineElement.style.color = fg;
-					lineElement.style.whiteSpace = "normal";
-					lineElement.style.wordBreak = "break-all";
 					lineElement.style.cursor = "text";
 					lineElement.setAttribute("onmousedown", "event.stopPropagation();");
+					for (let bi = 0; bi < lineBlocks.length; bi++) {
+						const span = document.createElement("span");
+						span.textContent = lineBlocks[bi];
+						span.style.backgroundColor = "rgba(255,255,255,0.18)";
+						span.style.borderRadius = "3px";
+						span.style.padding = `${spanPadding}px ${spanPadding * 2}px`;
+						span.style.marginRight = `${spanMargin}px`;
+						span.style.marginBottom = "1px";
+						span.style.wordBreak = "break-all";
+						lineElement.appendChild(span);
+					}
 					textWrapElement.appendChild(lineElement);
 					lineElements.push(lineElement);
 				}
@@ -781,6 +802,12 @@ export const OcrResult: React.FC<{
 							textElement.style.whiteSpace = "normal";
 							textElement.style.fontSize = "16px";
 							textElement.style.wordBreak = "break-all";
+						} else if (isTranslated) {
+							textElement.style.whiteSpace = "normal";
+							textElement.style.wordBreak = "break-word";
+							textElement.style.overflow = "hidden";
+							textWrapElement.style.textAlign = "center";
+							textWrapElement.style.overflow = "hidden";
 						} else {
 							textElement.style.fontSize = "12px";
 							textElement.style.whiteSpace = "nowrap";
@@ -796,24 +823,37 @@ export const OcrResult: React.FC<{
 
 						await new Promise((resolve) => {
 							setTimeout(() => {
-								let textWidth = textElement.clientWidth;
-								let textHeight = textElement.clientHeight;
-								if (isVertical) {
-									textWidth -= 1;
+								if (isTranslated) {
+									let bestSize = Math.max(height * 0.8, 8);
+									textElement.style.fontSize = `${bestSize}px`;
+									while (
+										bestSize > 6 &&
+										(textElement.scrollHeight > height ||
+											textElement.scrollWidth > width)
+									) {
+										bestSize -= 1;
+										textElement.style.fontSize = `${bestSize}px`;
+									}
 								} else {
-									textHeight -= 1;
-								}
+									let textWidth = textElement.clientWidth;
+									let textHeight = textElement.clientHeight;
+									if (isVertical) {
+										textWidth -= 1;
+									} else {
+										textHeight -= 1;
+									}
 
-								const scale = Math.min(height / textHeight, width / textWidth);
-								textElement.style.transform = `scale(${scale})`;
-								const leftWidth = Math.max(0, width - textWidth * scale);
-								let letterSpaceWidth = 0;
-								if (textElement.innerText.length > 1) {
-									const letterSpaceCount = textElement.innerText.length + 1;
-									letterSpaceWidth = leftWidth / letterSpaceCount / scale;
+									const scale = Math.min(height / textHeight, width / textWidth);
+									textElement.style.transform = `scale(${scale})`;
+									const leftWidth = Math.max(0, width - textWidth * scale);
+									let letterSpaceWidth = 0;
+									if (textElement.innerText.length > 1) {
+										const letterSpaceCount = textElement.innerText.length + 1;
+										letterSpaceWidth = leftWidth / letterSpaceCount / scale;
+									}
+									textElement.style.letterSpacing = `${letterSpaceWidth}px`;
+									textElement.style.textIndent = `${letterSpaceWidth}px`;
 								}
-								textElement.style.letterSpacing = `${letterSpaceWidth}px`;
-								textElement.style.textIndent = `${letterSpaceWidth}px`;
 								textBackgroundElement.style.transform =
 									textWrapElement.style.transform = `translate(${centerX - width * 0.5}px, ${centerY - height * 0.5}px) rotate(${rotationDeg}deg)`;
 
@@ -959,13 +999,21 @@ export const OcrResult: React.FC<{
 		setVisionModelMarkdownResult,
 		visionModelMarkdownResultRef,
 	] = useStateRef<AppOcrResult | undefined>(undefined);
+	const [
+		visionModelTextResult,
+		setVisionModelTextResult,
+		visionModelTextResultRef,
+	] = useStateRef<AppOcrResult | undefined>(undefined);
 	const initDrawCanvas = useCallback(
 		async (params: OcrResultInitDrawCanvasParams) => {
 			const { selectRect, canvas, captureBoundingBoxInfo } = params;
 			captureBoundingBoxInfoRef.current = captureBoundingBoxInfo;
 			canvasRef.current = canvas;
 
-			if (!isReady?.(PLUGIN_ID_RAPID_OCR)) {
+			const ocrModel = getAppSettings()[AppSettingsGroup.FunctionOcr].ocrModel;
+			const usePaddleOcr = ocrModel === OcrModel.PaddleOcrVL;
+
+			if (!isReady?.(PLUGIN_ID_RAPID_OCR) && !usePaddleOcr) {
 				return;
 			}
 
@@ -974,6 +1022,7 @@ export const OcrResult: React.FC<{
 			setTranslatorOcrResult(undefined);
 			setVisionModelHtmlResult(undefined);
 			setVisionModelMarkdownResult(undefined);
+			setVisionModelTextResult(undefined);
 
 			requestIdRef.current++;
 			const currentRequestId = requestIdRef.current;
@@ -995,6 +1044,7 @@ export const OcrResult: React.FC<{
 				setVisionModelMarkdownResult(
 					params.allOcrResult.visionModelMarkdownResult,
 				);
+				setVisionModelTextResult(params.allOcrResult.visionModelTextResult);
 
 				let targetOcrResult:
 					| (AppOcrResult & { ocrResultType: OcrResultType })
@@ -1032,6 +1082,14 @@ export const OcrResult: React.FC<{
 							};
 						}
 						break;
+					case OcrResultType.VisionModelText:
+						if (params.allOcrResult.visionModelTextResult) {
+							targetOcrResult = {
+								...params.allOcrResult.visionModelTextResult,
+								ocrResultType: OcrResultType.VisionModelText,
+							};
+						}
+						break;
 				}
 
 				if (targetOcrResult) {
@@ -1044,7 +1102,187 @@ export const OcrResult: React.FC<{
 				}
 
 				return;
+			} else if (usePaddleOcr) {
+				// PaddleOCR VL 模式：調用 vision model API 進行 OCR
+				const imageBase64 = canvas.toDataURL("image/jpeg", 0.85);
+
+				const systemPrompt =
+					getAppSettings()[AppSettingsGroup.FunctionOcr]
+						.textVisionModelSystemPrompt;
+
+				const visionModelList = await getVisionModelList();
+
+				const selectedModel = getAppSettings()[AppSettingsGroup.FunctionOcr]
+					.textVisionModel;
+
+				let selectedModelIndex = visionModelList.findIndex(
+					(model) => model.config.model_name === selectedModel,
+				);
+				if (selectedModelIndex === -1) {
+					selectedModelIndex = 0;
+				}
+				const modelConfig = visionModelList[selectedModelIndex];
+
+				if (!modelConfig) {
+					appError("[initDrawCanvas] PaddleOCR VL model not found");
+					message.error(
+						intl.formatMessage({
+							id: "draw.ocrResult.visionModelListEmpty",
+						}),
+					);
+					return;
+				}
+
+				// Normalize URL: strip trailing /v1/chat/completions, /v1, then append correct endpoint
+				const normalizeOcrApiUrl = (uri: string) =>
+					uri.replace(/\/v1\/chat\/completions\/?$/, "").replace(/\/v1\/?$/, "").replace(/\/$/, "") + "/v1/chat/completions";
+				const apiUrl = normalizeOcrApiUrl(modelConfig.config.api_uri);
+				const apiModelName = modelConfig.config.api_model.replace(CUSTOM_MODEL_PREFIX, "");
+
+				const hideLoading = message.loading(
+					intl.formatMessage({ id: "draw.ocrLoading" }),
+					30,
+				);
+
+				const { httpPost } = await import("@/commands/httpServices");
+				const requestBody = JSON.stringify({
+					model: apiModelName,
+					messages: [
+						{
+							role: "user",
+							content: [
+								{
+									type: "image_url",
+									image_url: { url: imageBase64 },
+								},
+								{ type: "text", text: systemPrompt },
+							],
+						},
+					],
+					max_tokens: 4096,
+					temperature: 0,
+					stream: false,
+				});
+
+				let result: { status: number; body: string };
+				try {
+					result = await httpPost({
+						url: apiUrl,
+						headers: {
+							"Content-Type": "application/json",
+							...(modelConfig.config.api_key
+								? { Authorization: `Bearer ${modelConfig.config.api_key}` }
+								: {}),
+						},
+						body: requestBody,
+						acceptInvalidCerts: true,
+					});
+				} catch (e) {
+					hideLoading();
+					appError("[initDrawCanvas] PaddleOCR VL request failed", e);
+					message.error(
+						intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }),
+					);
+					return;
+				}
+
+				hideLoading();
+
+				if (result.status !== 200) {
+					appError("[initDrawCanvas] PaddleOCR VL HTTP error:", { status: result.status, body: result.body });
+					message.error(
+						intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }),
+					);
+					return;
+				}
+
+				let data: any;
+				try {
+					data = JSON.parse(result.body);
+				} catch (e) {
+					appError("[initDrawCanvas] PaddleOCR VL JSON parse error", e);
+					message.error(
+						intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }),
+					);
+					return;
+				}
+
+				const extractedContent = data?.choices?.[0]?.message?.content ?? "";
+				if (!extractedContent.trim()) {
+					appError("[initDrawCanvas] PaddleOCR VL returned empty text");
+					message.error(
+						intl.formatMessage({ id: "draw.ocrDetect.aiTranslateEmpty" }),
+					);
+					return;
+				}
+
+				// 嘗試解析 JSON 格式的 bbox + text
+				let textBlocks: OcrDetectResult["text_blocks"] = [];
+
+				try {
+					// 嘗試從 Markdown 代碼塊中提取 JSON
+					let jsonStr = extractedContent.trim();
+					const markdownCodeMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)```/);
+					if (markdownCodeMatch) {
+						jsonStr = markdownCodeMatch[1].trim();
+					}
+
+					const parsed = JSON.parse(jsonStr);
+
+					if (Array.isArray(parsed)) {
+						for (const item of parsed) {
+							if (item.text && item.bbox && Array.isArray(item.bbox)) {
+								// 將 0-1000 歸一化座標轉換為像素座標
+								const box_points = item.bbox.map(
+									(point: number[]) => ({
+										x: Math.round((point[0] / 1000) * canvas.width),
+										y: Math.round((point[1] / 1000) * canvas.height),
+									}),
+								);
+
+								textBlocks.push({
+									text: item.text,
+									box_points,
+									text_score: item.score ?? 1,
+								});
+							}
+						}
+					}
+				} catch (e) {
+					// JSON 解析失敗，回退到純文本模式
+					appError(
+						"[initDrawCanvas] PaddleOCR VL JSON parse failed, falling back to plain text",
+						e,
+					);
+				}
+
+				// 如果 JSON 解析無效或為空，使用純文本模式
+				if (textBlocks.length === 0) {
+					textBlocks = [
+						{
+							text: extractedContent,
+							box_points: [
+								{ x: 0, y: 0 },
+								{ x: canvas.width, y: 0 },
+								{ x: canvas.width, y: canvas.height },
+								{ x: 0, y: canvas.height },
+							],
+							text_score: 1,
+						},
+					];
+				}
+
+				const ocrResult: OcrDetectResult = {
+					text_blocks: sortTextBlocks(textBlocks),
+					scale_factor: 1,
+				};
+
+				localOcrResult = {
+					result: ocrResult,
+					ignoreScale: false,
+				};
 			} else {
+				// RapidOCR 模式
 				try {
 					const factor =
 						monitorScaleFactorRef.current || window.devicePixelRatio || 1;
@@ -1055,7 +1293,8 @@ export const OcrResult: React.FC<{
 					);
 
 					if (!tempOcrResult) {
-						appError("[ocrDetectByCanvas] ocrDetectByCanvas failed");
+						appError("[ocrDetectByCanvas] ocrDetectByCanvas returned undefined");
+						message.error(intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }));
 						return;
 					}
 
@@ -1066,6 +1305,10 @@ export const OcrResult: React.FC<{
 						},
 						ignoreScale: false,
 					};
+				} catch (e) {
+					appError("[initDrawCanvas] RapidOCR detection failed", e);
+					message.error(intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }));
+					return;
 				} finally {
 					releaseOcrSession();
 				}
@@ -1075,11 +1318,15 @@ export const OcrResult: React.FC<{
 				return;
 			}
 
+			const resultType = usePaddleOcr
+				? OcrResultType.Ocr
+				: OcrResultType.Ocr;
+
 			setOcrResult(localOcrResult);
 			updateOcrTextElements(
 				localOcrResult.result,
 				localOcrResult.ignoreScale,
-				OcrResultType.Ocr,
+				resultType,
 			);
 			onOcrDetect?.(localOcrResult.result);
 		},
@@ -1093,13 +1340,18 @@ export const OcrResult: React.FC<{
 			setCurrentOcrResult,
 			setVisionModelHtmlResult,
 			setVisionModelMarkdownResult,
+			setVisionModelTextResult,
 			getAppSettings,
+			getVisionModelList,
 		],
 	);
 
 	const initImage = useCallback(
 		async (params: OcrResultInitImageParams) => {
-			if (!isReady?.(PLUGIN_ID_RAPID_OCR)) {
+			const ocrModel = getAppSettings()[AppSettingsGroup.FunctionOcr].ocrModel;
+			const usePaddleOcr = ocrModel === OcrModel.PaddleOcrVL;
+
+			if (!isReady?.(PLUGIN_ID_RAPID_OCR) && !usePaddleOcr) {
 				return;
 			}
 
@@ -1108,6 +1360,7 @@ export const OcrResult: React.FC<{
 			setTranslatorOcrResult(undefined);
 			setVisionModelHtmlResult(undefined);
 			setVisionModelMarkdownResult(undefined);
+			setVisionModelTextResult(undefined);
 			const { canvas } = params;
 			canvasRef.current = canvas;
 
@@ -1120,16 +1373,195 @@ export const OcrResult: React.FC<{
 			monitorScaleFactorRef.current = params.monitorScaleFactor;
 
 			let localOcrResult: OcrDetectResult | undefined;
-			try {
-				const factor =
-					monitorScaleFactorRef.current || params.monitorScaleFactor || 1;
-				localOcrResult = await ocrDetectByCanvas(
-					canvas,
-					factor,
-					getAppSettings()[AppSettingsGroup.SystemScreenshot].ocrDetectAngle,
+			let resultType: OcrResultType;
+
+			if (usePaddleOcr) {
+				// PaddleOCR VL 模式
+				const imageBase64 = canvas.toDataURL("image/jpeg", 0.85);
+				const systemPrompt =
+					getAppSettings()[AppSettingsGroup.FunctionOcr]
+						.textVisionModelSystemPrompt;
+
+				const visionModelList = await getVisionModelList();
+				const selectedModel = getAppSettings()[AppSettingsGroup.FunctionOcr]
+					.textVisionModel;
+
+				let selectedModelIndex = visionModelList.findIndex(
+					(model) => model.config.model_name === selectedModel,
 				);
-			} finally {
-				releaseOcrSession();
+				if (selectedModelIndex === -1) {
+					selectedModelIndex = 0;
+				}
+				const modelConfig = visionModelList[selectedModelIndex];
+
+				if (!modelConfig) {
+					appError("[initImage] PaddleOCR VL model not found");
+					message.error(
+						intl.formatMessage({
+							id: "draw.ocrResult.visionModelListEmpty",
+						}),
+					);
+					return;
+				}
+
+				// Normalize URL: strip trailing /v1/chat/completions, /v1, then append correct endpoint
+				const normalizeOcrApiUrl = (uri: string) =>
+					uri.replace(/\/v1\/chat\/completions\/?$/, "").replace(/\/v1\/?$/, "").replace(/\/$/, "") + "/v1/chat/completions";
+				const apiUrl = normalizeOcrApiUrl(modelConfig.config.api_uri);
+				const apiModelName = modelConfig.config.api_model.replace(CUSTOM_MODEL_PREFIX, "");
+
+				const hideLoading = message.loading(
+					intl.formatMessage({ id: "draw.ocrLoading" }),
+					30,
+				);
+
+				const { httpPost } = await import("@/commands/httpServices");
+				const requestBody = JSON.stringify({
+					model: apiModelName,
+					messages: [
+						{
+							role: "user",
+							content: [
+								{
+									type: "image_url",
+									image_url: { url: imageBase64 },
+								},
+								{ type: "text", text: systemPrompt },
+							],
+						},
+					],
+					max_tokens: 4096,
+					temperature: 0,
+					stream: false,
+				});
+
+				let result: { status: number; body: string };
+				try {
+					result = await httpPost({
+						url: apiUrl,
+						headers: {
+							"Content-Type": "application/json",
+							...(modelConfig.config.api_key
+								? { Authorization: `Bearer ${modelConfig.config.api_key}` }
+								: {}),
+						},
+						body: requestBody,
+						acceptInvalidCerts: true,
+					});
+				} catch (e) {
+					hideLoading();
+					appError("[initImage] PaddleOCR VL request failed", e);
+					message.error(
+						intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }),
+					);
+					return;
+				}
+
+				hideLoading();
+
+				if (result.status !== 200) {
+					appError("[initImage] PaddleOCR VL HTTP error:", { status: result.status, body: result.body });
+					message.error(
+						intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }),
+					);
+					return;
+				}
+
+				let data: any;
+				try {
+					data = JSON.parse(result.body);
+				} catch (e) {
+					appError("[initImage] PaddleOCR VL JSON parse error", e);
+					message.error(
+						intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }),
+					);
+					return;
+				}
+
+				const extractedContent = data?.choices?.[0]?.message?.content ?? "";
+				if (!extractedContent.trim()) {
+					appError("[initImage] PaddleOCR VL returned empty text");
+					message.error(
+						intl.formatMessage({ id: "draw.ocrDetect.aiTranslateEmpty" }),
+					);
+					return;
+				}
+
+				// 嘗試解析 JSON 格式的 bbox + text
+				let textBlocks: OcrDetectResult["text_blocks"] = [];
+
+				try {
+					let jsonStr = extractedContent.trim();
+					const markdownCodeMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)```/);
+					if (markdownCodeMatch) {
+						jsonStr = markdownCodeMatch[1].trim();
+					}
+
+					const parsed = JSON.parse(jsonStr);
+
+					if (Array.isArray(parsed)) {
+						for (const item of parsed) {
+							if (item.text && item.bbox && Array.isArray(item.bbox)) {
+								const box_points = item.bbox.map(
+									(point: number[]) => ({
+										x: Math.round((point[0] / 1000) * canvas.width),
+										y: Math.round((point[1] / 1000) * canvas.height),
+									}),
+								);
+
+								textBlocks.push({
+									text: item.text,
+									box_points,
+									text_score: item.score ?? 1,
+								});
+							}
+						}
+					}
+				} catch (e) {
+					appError(
+						"[initImage] PaddleOCR VL JSON parse failed, falling back to plain text",
+						e,
+					);
+				}
+
+				if (textBlocks.length === 0) {
+					textBlocks = [
+						{
+							text: extractedContent,
+							box_points: [
+								{ x: 0, y: 0 },
+								{ x: canvas.width, y: 0 },
+								{ x: canvas.width, y: canvas.height },
+								{ x: 0, y: canvas.height },
+							],
+							text_score: 1,
+						},
+					];
+				}
+
+				localOcrResult = {
+					text_blocks: sortTextBlocks(textBlocks),
+					scale_factor: 1,
+				};
+				resultType = OcrResultType.Ocr;
+			} else {
+				// RapidOCR 模式
+				try {
+					const factor =
+						monitorScaleFactorRef.current || params.monitorScaleFactor || 1;
+					localOcrResult = await ocrDetectByCanvas(
+						canvas,
+						factor,
+						getAppSettings()[AppSettingsGroup.SystemScreenshot].ocrDetectAngle,
+					);
+				} catch (e) {
+					appError("[initImage] RapidOCR detection failed", e);
+					message.error(intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }));
+					return;
+				} finally {
+					releaseOcrSession();
+				}
+				resultType = OcrResultType.Ocr;
 			}
 
 			if (!localOcrResult) {
@@ -1137,26 +1569,35 @@ export const OcrResult: React.FC<{
 				return;
 			}
 
-			const sortedTextBlocks = sortTextBlocks(localOcrResult.text_blocks);
-			setOcrResult({
-				result: {
+			if (resultType === OcrResultType.Ocr) {
+				const sortedTextBlocks = sortTextBlocks(localOcrResult.text_blocks);
+				setOcrResult({
+					result: {
+						...localOcrResult,
+						text_blocks: sortedTextBlocks,
+					},
+					ignoreScale: false,
+				});
+				updateOcrTextElements(
+					{
+						...localOcrResult,
+						text_blocks: sortedTextBlocks,
+					},
+					false,
+					OcrResultType.Ocr,
+				);
+				onOcrDetect?.({
 					...localOcrResult,
 					text_blocks: sortedTextBlocks,
-				},
-				ignoreScale: false,
-			});
-			updateOcrTextElements(
-				{
-					...localOcrResult,
-					text_blocks: sortedTextBlocks,
-				},
-				false,
-				OcrResultType.Ocr,
-			);
-			onOcrDetect?.({
-				...localOcrResult,
-				text_blocks: sortedTextBlocks,
-			});
+				});
+			} else {
+				setOcrResult({
+					result: localOcrResult,
+					ignoreScale: false,
+				});
+				updateOcrTextElements(localOcrResult, false, OcrResultType.VisionModelText);
+				onOcrDetect?.(localOcrResult);
+			}
 		},
 		[
 			getAppSettings,
@@ -1169,6 +1610,8 @@ export const OcrResult: React.FC<{
 			setCurrentOcrResult,
 			setVisionModelHtmlResult,
 			setVisionModelMarkdownResult,
+			setVisionModelTextResult,
+			getVisionModelList,
 		],
 	);
 
@@ -1197,29 +1640,161 @@ export const OcrResult: React.FC<{
 		}
 
 		const appWindow = getCurrentWindow();
-		const result = await Menu.new({
-			items: [
-				{
-					id: `${appWindow.label}-copySelectedText`,
-					text: intl.formatMessage({ id: "draw.copySelectedText" }),
+		const menuItems: Array<{
+			id: string;
+			text: string;
+			action: () => Promise<void> | void;
+		}> = [
+			{
+				id: `${appWindow.label}-copySelectedText`,
+				text: intl.formatMessage({ id: "draw.copySelectedText" }),
+				action: async () => {
+					if (!selectedTextRef.current) {
+						return;
+					}
+
+					if (selectedTextRef.current.type === "visionModelHtml") {
+						writeHtmlToClipboard(selectedTextRef.current.text);
+					} else {
+						writeTextToClipboard(selectedTextRef.current.text);
+					}
+				},
+			},
+		];
+
+		// 添加 AI 翻译选项（使用視覺模型 API）
+		const hideLoading = message.loading(
+			intl.formatMessage({ id: "draw.ocrDetect.aiTranslateLoading" }),
+			30,
+		);
+		try {
+			const settings = getAppSettings();
+			const visionModelList = await getVisionModelList();
+			const selectedModel = settings[AppSettingsGroup.FunctionOcr]
+				.textVisionModel;
+
+			let selectedModelIndex = visionModelList.findIndex(
+				(model) => model.config.model_name === selectedModel,
+			);
+			if (selectedModelIndex === -1) {
+				selectedModelIndex = 0;
+			}
+			const modelConfig = visionModelList[selectedModelIndex];
+
+			if (modelConfig) {
+				// Normalize URL: strip trailing /v1/chat/completions, /v1, then append correct endpoint
+				const normalizeOcrApiUrl = (uri: string) =>
+					uri.replace(/\/v1\/chat\/completions\/?$/, "").replace(/\/v1\/?$/, "").replace(/\/$/, "") + "/v1/chat/completions";
+				const apiUrl = normalizeOcrApiUrl(modelConfig.config.api_uri);
+				const apiModelName = modelConfig.config.api_model.replace(CUSTOM_MODEL_PREFIX, "");
+
+				menuItems.push({
+					id: `${appWindow.label}-aiTranslate`,
+					text: intl.formatMessage({ id: "draw.ocrDetect.aiTranslate" }),
 					action: async () => {
-						if (!selectedTextRef.current) {
+						if (!selectedTextRef.current?.text) {
 							return;
 						}
 
-						if (selectedTextRef.current.type === "visionModelHtml") {
-							writeHtmlToClipboard(selectedTextRef.current.text);
-						} else {
-							writeTextToClipboard(selectedTextRef.current.text);
+						const targetLanguage =
+							settings[AppSettingsGroup.FunctionTranslation]
+								.targetLanguage;
+
+						const requestBody = JSON.stringify({
+							model: apiModelName,
+							messages: [
+								{
+									role: "user",
+									content: [
+										{
+											type: "text",
+											text: `You are a professional translator. Translate the following text to ${targetLanguage}. Only output the translated text, no explanations.
+
+Text to translate:
+${selectedTextRef.current.text}`,
+										},
+									],
+								},
+							],
+							max_tokens: 4096,
+							temperature: 0,
+							stream: false,
+						});
+
+						try {
+							const { httpPost } = await import(
+								"@/commands/httpServices"
+							);
+							const result = await httpPost({
+								url: apiUrl,
+								headers: {
+									"Content-Type": "application/json",
+									...(modelConfig.config.api_key
+										? {
+												Authorization: `Bearer ${modelConfig.config.api_key}`,
+											}
+										: {}),
+								},
+								body: requestBody,
+								acceptInvalidCerts: true,
+							});
+
+							if (result.status !== 200) {
+								appError("[AI Translate] HTTP error:", {
+									status: result.status,
+									body: result.body,
+								});
+								message.error(
+									intl.formatMessage({
+										id: "draw.ocrDetect.aiTranslateError",
+									}),
+								);
+								return;
+							}
+
+							const data = JSON.parse(result.body);
+							const translatedText =
+								data?.choices?.[0]?.message?.content?.trim();
+							if (!translatedText) {
+								message.error(
+									intl.formatMessage({
+										id: "draw.ocrDetect.aiTranslateEmpty",
+									}),
+								);
+								return;
+							}
+
+							// 复制翻译结果到剪贴板
+							writeTextToClipboard(translatedText);
+							message.success(translatedText);
+						} catch (e) {
+							appError("[AI Translate] Request failed", e);
+							message.error(
+								intl.formatMessage({
+									id: "draw.ocrDetect.aiTranslateError",
+								}),
+							);
 						}
 					},
-				},
-			],
+				});
+			}
+		} catch {
+			// Vision model not available, skip AI Translate option
+		} finally {
+			hideLoading();
+		}
+
+		const result = await Menu.new({
+			items: menuItems.map((item) => ({
+				id: item.id,
+				text: item.text,
+				action: item.action,
+			})),
 		});
 		menuRef.current = result;
 
 		return result;
-	}, [disabled, intl]);
+	}, [disabled, intl, getAppSettings, getVisionModelList, message]);
 
 	useEffect(() => {
 		const appWindow = getCurrentWindow();
@@ -1432,7 +2007,7 @@ export const OcrResult: React.FC<{
 			);
 
 			// 将图片编码为 base64
-			const imageBase64 = canvas.toDataURL("image/webp", 0.7);
+			const imageBase64 = canvas.toDataURL("image/jpeg", 0.85);
 
 			const client = new OpenAI({
 				apiKey: modelConfig.config.api_key,
@@ -1636,13 +2211,18 @@ export const OcrResult: React.FC<{
 					20,
 				);
 
-				if ("selectRect" in params) {
-					await initDrawCanvas(params);
-				} else if ("canvas" in params) {
-					await initImage(params);
+				try {
+					if ("selectRect" in params) {
+						await initDrawCanvas(params);
+					} else if ("canvas" in params) {
+						await initImage(params);
+					}
+				} catch (e) {
+					appError("[OcrResult.init] OCR detection failed", e);
+					message.error(intl.formatMessage({ id: "draw.ocrResult.visionModelListEmpty" }));
+				} finally {
+					hideLoading();
 				}
-
-				hideLoading();
 			},
 			setEnable,
 			setScale,
@@ -1740,6 +2320,18 @@ export const OcrResult: React.FC<{
 						visionModelMarkdownResultRef.current.ignoreScale,
 						OcrResultType.VisionModelMarkdown,
 					);
+				} else if (
+					ocrResultType === OcrResultType.VisionModelText &&
+					visionModelTextResultRef.current
+				) {
+					updateOcrTextElements(
+						visionModelTextResultRef.current.result,
+						visionModelTextResultRef.current.ignoreScale,
+						OcrResultType.VisionModelText,
+						{
+							ignoreResetValue: true,
+						},
+					);
 				}
 			},
 			getAllOcrResult: () => {
@@ -1748,6 +2340,7 @@ export const OcrResult: React.FC<{
 					translatedResult: translatorOcrResultRef.current,
 					visionModelHtmlResult: visionModelHtmlResultRef.current,
 					visionModelMarkdownResult: visionModelMarkdownResultRef.current,
+					visionModelTextResult: visionModelTextResultRef.current,
 					currentOcrResultType: currentOcrResultRef.current?.ocrResultType,
 				};
 			},

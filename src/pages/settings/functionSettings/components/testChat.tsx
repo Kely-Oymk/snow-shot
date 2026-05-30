@@ -1,15 +1,14 @@
 import { ModalForm } from "@ant-design/pro-form";
 import { Alert, Spin, theme } from "antd";
-import OpenAI from "openai";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { FormattedMessage } from "react-intl";
 import { TestChatIcon } from "@/components/icons";
 import { AppSettingsPublisher } from "@/contexts/appSettingsActionContext";
 import { useStateSubscriber } from "@/hooks/useStateSubscriber";
-import { appFetch } from "@/services/tools";
 import { AppSettingsGroup, type ChatApiConfig } from "@/types/appSettings";
 import { appError } from "@/utils/log";
+
 
 export const TestChat: React.FC<{ config: ChatApiConfig }> = ({ config }) => {
 	const { token } = theme.useToken();
@@ -22,32 +21,68 @@ export const TestChat: React.FC<{ config: ChatApiConfig }> = ({ config }) => {
 		setLoading(true);
 		setResult("");
 		try {
-			const client = new OpenAI({
-				apiKey: config.api_key,
-				baseURL: config.api_uri,
-				dangerouslyAllowBrowser: true,
-				fetch: appFetch,
+			const apiBase = config.api_uri.replace(/\/v1\/?$/, "").replace(/\/$/, "");
+			const fetchUrl = `${apiBase}/api/chat`;
+			const controller = new AbortController();
+			const timeout = setTimeout(() => controller.abort(), 30000);
+
+			const response = await fetch(fetchUrl, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					...(config.api_key
+						? { Authorization: `Bearer ${config.api_key}` }
+						: {}),
+				},
+				body: JSON.stringify({
+					model: config.api_model,
+					messages: [{ role: "user", content: 'Say "Hello, world!"' }],
+					stream: false,
+					think: config.support_thinking,
+					options: {
+						temperature:
+							getAppSettings()[AppSettingsGroup.SystemChat].temperature,
+						num_predict: 100,
+					},
+				}),
+				signal: controller.signal,
 			});
 
-			const stream_response = await client.chat.completions.create({
-				model: config.api_model,
-				messages: [{ role: "user", content: 'Say "Hello, world!"' }],
-				stream: true,
-				max_completion_tokens: 4096,
-				temperature: getAppSettings()[AppSettingsGroup.SystemChat].temperature,
-			});
+			clearTimeout(timeout);
 
-			for await (const event of stream_response) {
-				if (event.choices.length > 0 && event.choices[0].delta.content) {
-					setResult((prev) => `${prev}${event.choices[0].delta.content}`);
-				}
+			if (!response.ok) {
+				const errText = await response.text();
+				setResult(`Error ${response.status}: ${errText}`);
+				setLoading(false);
+				return;
+			}
+
+			const data = await response.json();
+			const content = data?.message?.content || "";
+			const thinking = data?.message?.thinking || "";
+
+			if (thinking && content) {
+				setResult(`[Thinking]\n${thinking}\n\n[Answer]\n${content}`);
+			} else if (content) {
+				setResult(content);
+			} else if (thinking) {
+				setResult(`[Thinking]\n${thinking}`);
+			} else {
+				setResult("Connected successfully, but no content returned.");
 			}
 		} catch (error) {
 			appError("[handleTest] error", error);
+			const errMsg =
+				error instanceof Error ? error.message : String(error);
+			if (errMsg.includes("abort") || errMsg.includes("cancel")) {
+				setResult("Error: Request timed out (30s)");
+			} else {
+				setResult(`Error: ${errMsg}`);
+			}
 		}
 
 		setLoading(false);
-	}, [config.api_key, config.api_model, config.api_uri, getAppSettings]);
+	}, [config.api_key, config.api_model, config.api_uri, config.support_thinking, getAppSettings]);
 
 	return (
 		<ModalForm
@@ -77,7 +112,9 @@ export const TestChat: React.FC<{ config: ChatApiConfig }> = ({ config }) => {
 				style={{ marginBottom: token.margin }}
 			/>
 			<Spin spinning={loading}>
-				<div style={{ display: "inline-block" }}>{result}</div>
+				<div style={{ display: "inline-block", whiteSpace: "pre-wrap" }}>
+					{result}
+				</div>
 			</Spin>
 		</ModalForm>
 	);
