@@ -33,7 +33,7 @@ import {
 import { CUSTOM_MODEL_PREFIX, MarkdownContent } from "@/pages/tools/chat/page";
 import { appFetch, getUrl } from "@/services/tools";
 import { getChatModelsWithCache } from "@/services/tools/chat";
-import { AppSettingsGroup, OcrModel, type ChatApiConfig } from "@/types/appSettings";
+import { AppSettingsGroup, OcrModel, TranslationDisplayMode, type ChatApiConfig } from "@/types/appSettings";
 import type { OcrDetectResult } from "@/types/commands/ocr";
 import type { ElementRect } from "@/types/commands/screenshot";
 import { writeHtmlToClipboard, writeTextToClipboard } from "@/utils/clipboard";
@@ -331,6 +331,11 @@ export const OcrResult: React.FC<{
 
 	const [getAppSettings] = useStateSubscriber(AppSettingsPublisher, undefined);
 
+	// 用 ref 追蹤最新的 getAppSettings，確保 updateOcrTextElements 閉包
+	// 不會因為閉包過期而讀到舊設置值（解決 InPlace 模式第二次截圖失效）
+	const getAppSettingsRef = useRef(getAppSettings);
+	getAppSettingsRef.current = getAppSettings;
+
 	// 视觉理解模型
 	const { getVisionModelList } = useVisionModelList();
 
@@ -532,8 +537,10 @@ export const OcrResult: React.FC<{
 				(block) => !Number.isNaN(block.text_score) && block.text_score >= 0.3,
 			);
 
-			if (isTranslated && !ignoreScale) {
-				// --- 翻譯模式：全區域背景覆蓋 + 逐行 Flow 排列 ---
+			if (isTranslated) {
+				const displayMode = getAppSettingsRef.current()[AppSettingsGroup.FunctionTranslation].translationDisplayMode;
+				if (displayMode === TranslationDisplayMode.Flow && !ignoreScale) {
+					// --- 翻譯模式：全區域背景覆蓋 + 逐行 Flow 排列 ---
 				const containerWidth =
 					(selectRect.max_x - selectRect.min_x) * transformScale;
 				const containerHeight =
@@ -711,6 +718,127 @@ export const OcrResult: React.FC<{
 						resolve();
 					}, 17);
 				});
+			} else {
+					// --- 翻譯模式：原位覆蓋渲染 ---
+					await Promise.all(
+						validBlocks.map(async (block) => {
+							const rectLeftTopX = block.box_points[0].x * transformScale;
+							const rectLeftTopY = block.box_points[0].y * transformScale;
+							const rectRightTopX = block.box_points[1].x * transformScale;
+							const rectRightTopY = block.box_points[1].y * transformScale;
+							const rectRightBottomX = block.box_points[2].x * transformScale;
+							const rectRightBottomY = block.box_points[2].y * transformScale;
+							const rectLeftBottomX = block.box_points[3].x * transformScale;
+							const rectLeftBottomY = block.box_points[3].y * transformScale;
+
+							const centerX =
+								(rectLeftTopX +
+									rectRightTopX +
+									rectRightBottomX +
+									rectLeftBottomX) /
+								4;
+							const centerY =
+								(rectLeftTopY +
+									rectRightTopY +
+									rectRightBottomY +
+									rectLeftBottomY) /
+								4;
+
+							const rotationRad = Math.atan2(
+								rectRightTopY - rectLeftTopY,
+								rectRightTopX - rectLeftTopX,
+							);
+							let rotationDeg = rotationRad * (180 / Math.PI);
+
+							if (Math.abs(rotationDeg) < ROTATION_THRESHOLD) {
+								rotationDeg = 0;
+							}
+
+							const width = Math.sqrt(
+								(rectRightTopX - rectLeftTopX) ** 2 +
+									(rectRightTopY - rectLeftTopY) ** 2,
+							);
+							const height = Math.sqrt(
+								(rectLeftBottomX - rectLeftTopX) ** 2 +
+									(rectLeftBottomY - rectLeftTopY) ** 2,
+							);
+
+							const { bg, fg } = sampleCanvasBackgroundColor(block);
+
+							const textBackgroundElement = document.createElement("div");
+							textBackgroundElement.className =
+								"ocr-result-text-background-element";
+							textBackgroundElement.style.position = "absolute";
+							textBackgroundElement.style.width = `${width}px`;
+							textBackgroundElement.style.height = `${height}px`;
+							textBackgroundElement.style.transformOrigin = "center";
+							textBackgroundElement.style.backgroundColor = bg;
+
+							const textWrapElement = document.createElement("div");
+							textWrapElement.style.position = "absolute";
+							textWrapElement.style.width = `${width}px`;
+							textWrapElement.style.height = `${height}px`;
+							textWrapElement.style.transformOrigin = "center";
+							textWrapElement.style.display = "flex";
+							textWrapElement.style.alignItems = "center";
+							textWrapElement.style.justifyContent = "flex-start";
+							textWrapElement.style.backgroundColor = "transparent";
+							textWrapElement.style.zIndex = "1";
+							textWrapElement.style.overflow = "hidden";
+
+							const textElement = document.createElement("div");
+							textElement.innerText = block.text;
+							textElement.className = "ocr-result-text-element";
+							textElement.style.display = "inline-block";
+							textElement.style.color = fg;
+							textElement.style.whiteSpace = "normal";
+							textElement.style.wordBreak = "break-word";
+							textElement.style.overflow = "hidden";
+							textElement.style.textAlign = "left";
+							textElement.setAttribute(
+								"onmousedown",
+								"event.stopPropagation();",
+							);
+							textElement.style.cursor = "text";
+
+							textWrapElement.appendChild(textElement);
+							textContainerElement.appendChild(textBackgroundElement);
+							textContainerElement.appendChild(textWrapElement);
+
+							await new Promise((resolve) => {
+								setTimeout(() => {
+									// 字號 = boxHeight × 0.8 + 二分法收斂
+									let lo = 8;
+									let hi = Math.max(
+										Math.floor(height * 0.8),
+										lo,
+									);
+									let bestSize = lo;
+
+									while (lo <= hi) {
+										const mid = Math.floor((lo + hi) / 2);
+										textElement.style.fontSize = `${mid}px`;
+										if (
+											textElement.scrollHeight <= height &&
+											textElement.scrollWidth <= width
+										) {
+											bestSize = mid;
+											lo = mid + 1;
+										} else {
+											hi = mid - 1;
+										}
+									}
+
+									textElement.style.fontSize = `${bestSize}px`;
+									textBackgroundElement.style.transform =
+										textWrapElement.style.transform = `translate(${centerX - width * 0.5}px, ${centerY - height * 0.5}px) rotate(${rotationDeg}deg)`;
+
+									resolve(undefined);
+								}, 17);
+							});
+						}),
+					);
+				}
 			} else {
 				// --- OCR 原文模式 / ignoreScale 模式：逐塊渲染 ---
 				await Promise.all(

@@ -192,7 +192,7 @@ export const defaultAppSettingsData: AppSettingsData = {
 		targetLanguage: "zh-CHS",
 		translationDomain: TranslationDomain.General,
 		translationType: TranslationApiType.TencentHy,
-		translationDisplayMode: TranslationDisplayMode.Flow,
+		translationDisplayMode: TranslationDisplayMode.InPlace,
 	},
 	[AppSettingsGroup.FunctionTranslationCache]: {
 		cacheSourceLanguage: "auto",

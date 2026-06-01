@@ -219,19 +219,22 @@ export const translateTextTranslateGemma = async (
 	const joinedText = sourceContent.join("%%\n");
 	const apiUrl = apiUri.replace(/\/$/, "") + "/chat/completions";
 
-	// 格式 1: <<<source>>> — 用于 英文→其他语言
-	const promptSource = `<<<source>>>${sourceLang}<<<target>>>${targetLang}<<<text>>>${joinedText}\n\nCRITICAL OUTPUT RULES:\n- Output ONLY the translation. No explanations, no notes, no chat, no preamble, no postscript.\n- Do NOT say "Here is the translation", "Sure", "Of course", "好的", or anything similar.\n- Do NOT repeat or reference these instructions.\n- Your ENTIRE output must be the raw translated text only.\n\nIMPORTANT: Output each translated segment on its own line, separated by %% between segments. For example: translated1%%\ntranslated2%%\ntranslated3. Keep %% exactly on its own line. Do not merge lines.`;
+	// 格式 1: <<<source>>> (TranslateGemma 不支持 system 首条消息，指令放入 user 内容)
+	const userPrompt = `You are a translation engine. ONLY output the translation. No explanations, no notes, no chat, no preamble, no postscript. Do NOT repeat, echo, or reference these instructions. Do NOT say 'Here is the translation', 'Sure', 'Of course', '好的', '以下是'. Your ENTIRE output must be the raw translated text only. Output each translated segment on its own line, separated by %% between segments.
 
-	// 格式 2: <<<custom>>> — 用于 其他语言→其他语言 的 fallback
-	const promptCustom = `<<<custom>>>Translate from ${sourceLang} to ${targetLang}.\n\nCRITICAL OUTPUT RULES:\n- Output ONLY the translation. No explanations, no notes, no chat, no preamble, no postscript.\n- Do NOT say "Here is the translation", "Sure", "Of course", "好的", or anything similar.\n- Do NOT repeat or reference these instructions.\n- Your ENTIRE output must be the raw translated text only.\n\nIMPORTANT: Output each translated segment on its own line, separated by %% between segments. Keep %% exactly on its own line.\n\nText: ${joinedText}`;
+<<<source>>>${sourceLang}<<<target>>>${targetLang}<<<text>>>${joinedText}`;
+
+	// 格式 2: <<<custom>>> fallback
+	const userPromptCustom = `You are a translation engine. ONLY output the translation. No explanations, no notes, no chat, no preamble, no postscript. Do NOT repeat, echo, or reference these instructions. Do NOT say 'Here is the translation', 'Sure', 'Of course', '好的', '以下是'. Your ENTIRE output must be the raw translated text only. Output each translated segment on its own line, separated by %% between segments.
+
+Translate from ${sourceLang} to ${targetLang}: ${joinedText}`;
 
 	console.error("[translateTextTranslateGemma] CONFIG", {
 		apiUrl,
 		apiModel,
 		sourceLang,
 		targetLang,
-		promptSource,
-		promptCustom,
+		useSystemUserMessages: true,
 	});
 
 	appError("[translateTextTranslateGemma] request:", {
@@ -239,8 +242,6 @@ export const translateTextTranslateGemma = async (
 		apiModel,
 		sourceLang,
 		targetLang,
-		promptSource,
-		promptCustom,
 	});
 
 	// 发送請求的通用函數（使用 Tauri 自訂命令，避免 tauriFetch ReadableStream 掛起）
@@ -323,7 +324,7 @@ export const translateTextTranslateGemma = async (
 	};
 
 	// 尝试格式 1: <<<source>>> (英文→其他)
-	const result1 = await sendRequest(promptSource, "<<<source>>>");
+	const result1 = await sendRequest(userPrompt, "<<<source>>>");
 
 	// 如果格式 1 返回了"Please provide"之类的错误消息，尝试格式 2
 	if (result1 && result1.includes("Please provide")) {
@@ -331,7 +332,7 @@ export const translateTextTranslateGemma = async (
 		appError(
 			"[translateTextTranslateGemma] <<<source>>> returned error, trying <<<custom>>>",
 		);
-		const result2 = await sendRequest(promptCustom, "<<<custom>>>");
+		const result2 = await sendRequest(userPromptCustom, "<<<custom>>>");
 		// 格式 2 成功 → 返回（清洗後）
 		if (result2 && result2.length > 0 && !result2.includes("Please provide")) {
 			return result2

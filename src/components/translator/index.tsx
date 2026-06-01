@@ -323,7 +323,6 @@ const TranslatorCore: React.FC<{
 				onComplete: (result) => {
 					translatedResultRef.current = result;
 				},
-				enableCacheConfig: true,
 			};
 		}, []),
 	);

@@ -70,6 +70,7 @@ import {
 	OcrDetectAfterAction,
 	OcrModel,
 	TranslationApiType,
+	TranslationDisplayMode,
 	TrayIconClickAction,
 	VideoMaxSize,
 } from "@/types/appSettings";
@@ -1599,6 +1600,39 @@ export const FunctionSettingsPage = () => {
 												}
 											/>
 										}
+										layout="vertical"
+									/>
+								</Col>
+							</Row>
+
+							<Row gutter={token.marginLG}>
+								<Col span={12}>
+									<ProFormSelect
+										name="translationDisplayMode"
+										label={
+											<IconLabel
+												label={
+													<FormattedMessage id="settings.functionSettings.translationSettings.translationDisplayMode" />
+												}
+												tooltipTitle={
+													<FormattedMessage id="settings.functionSettings.translationSettings.translationDisplayMode.tip" />
+												}
+											/>
+										}
+										options={[
+											{
+												label: (
+													<FormattedMessage id="settings.functionSettings.translationSettings.translationDisplayMode.flow" />
+												),
+												value: TranslationDisplayMode.Flow,
+											},
+											{
+												label: (
+													<FormattedMessage id="settings.functionSettings.translationSettings.translationDisplayMode.inPlace" />
+												),
+												value: TranslationDisplayMode.InPlace,
+											},
+										]}
 										layout="vertical"
 									/>
 								</Col>

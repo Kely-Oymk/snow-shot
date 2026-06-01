@@ -1492,12 +1492,29 @@ const AppSettingsContextProviderCore: React.FC<{
 			TRANSLATION_RESET_VERSION
 		) {
 			appWarn(
-				`[reloadAppSettings] Translation config version outdated, resetting to v${TRANSLATION_RESET_VERSION}`,
+				`[reloadAppSettings] Translation config version outdated, updating to v${TRANSLATION_RESET_VERSION}`,
 			);
-			// 重置翻译配置为默认值
+			// 更新翻译配置：只更新结构字段（translationApiConfigList），保留用户偏好（translationType 等）
+			const currentTranslation =
+				settings[AppSettingsGroup.FunctionTranslation];
 			updateAppSettings(
 				AppSettingsGroup.FunctionTranslation,
-				defaultAppSettingsData[AppSettingsGroup.FunctionTranslation],
+				{
+					...defaultAppSettingsData[AppSettingsGroup.FunctionTranslation],
+					// 保留用户当前的选择
+					translationType: currentTranslation.translationType,
+					sourceLanguage: currentTranslation.sourceLanguage,
+					targetLanguage: currentTranslation.targetLanguage,
+					translationDomain: currentTranslation.translationDomain,
+					translationDisplayMode: currentTranslation.translationDisplayMode,
+					translationSystemPrompt:
+						currentTranslation.translationSystemPrompt,
+					optimizeAiTranslationLayout:
+						currentTranslation.optimizeAiTranslationLayout,
+					ocrUnifiedFontSize: currentTranslation.ocrUnifiedFontSize,
+					// 保留用户自定义的翻译 API 配置列表
+					translationApiConfigList: currentTranslation.translationApiConfigList,
+				},
 				false,
 				true,
 				true,
